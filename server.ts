@@ -8437,12 +8437,17 @@ try {
       }
     },
     "referee_eval": {
-      "rating": "оценка главному судье ЗА ЭТОТ МАТЧ от 5.0 до 9.5 (ТОЛЬКО во 2-й части / концовке матча; отличное судейство топ-матча: 8.2–8.9, ровный матч: 7.7–8.2, ошибки/потеря контроля: 5.5–7.1)",
+      "rating": "оценка главному судье ЗА ЭТОТ МАТЧ от 2.0 до 10.0 (ТОЛЬКО во 2-й части / концовке матча; эталонное судейство топ-матча: 8.5–9.8, уверенный матч: 7.5–8.4, с помарками: 6.0–7.4, серьёзные ошибки/потеря контроля: 2.0–5.9)",
       "summary": "коротко почему (1 предложение по ключевым решениям, дисциплине и ВАР)"
     },
     "var_eval": {
-      "rating": "оценка видеоассистентам ВАР (VAR/AVAR) ЗА ЭТОТ МАТЧ от 5.0 до 9.5 (ТОЛЬКО если в матче включён VAR и только во 2-й части; точные вмешательства/подтверждения без пропущенных ошибок: 8.1–9.0, спокойная безошибочная работа: 7.8–8.2, пропущенная ошибка при включённом ВАР: 5.5–7.1)",
+      "rating": "оценка главному видеоассистенту VAR ЗА ЭТОТ МАТЧ от 2.0 до 10.0 (ТОЛЬКО если в матче включён VAR и только во 2-й части; спасительные пересмотры без просчётов: 8.5–9.8, чёткая спокойная работа: 7.4–8.4, помарки/затяжки: 6.0–7.3, пропущенная явная ошибка при включённом ВАР: 2.0–5.9)",
+      "avarRating": "оценка ассистенту AVAR от 2.0 до 10.0 (с учётом помощи на линиях/повторах и коммуникации)",
       "summary": "коротко почему (1 предложение по проверкам, пересмотрам и точности видеоассистентов)"
+    },
+    "assistants_eval": {
+      "rating": "оценка помощникам судьи на бровке ЗА ЭТОТ МАТЧ от 2.0 до 10.0 (ТОЛЬКО во 2-й части; по офсайдам, аутам и фолам у боковой)",
+      "summary": "коротко почему (1 предложение по работе лайнсменов)"
     },
     "interviews_post": {
       "postMatchHome": [{ "question": "острый вопрос тренеру хозяев после матча", "answer": "живой ответ" }],
@@ -10077,6 +10082,11 @@ function assignReferee(f, siblingList) {
   const siblings = validSiblings.filter((x) => x.id !== f.id && getFixtureTourKey(x) === tourKey);
   assignTourReferees([f, ...siblings]);
 }
+function clampJudgeScore2to10(v: any): number | null {
+  const n = Number(v);
+  if (!Number.isFinite(n) || n <= 0) return null;
+  return +clamp(n, 2.0, 10.0).toFixed(2);
+}
 function computeRefereeMatchEval(f, events = [], matchObj: any = null, storedHist: any = null) {
   const yc = events.length ? events.filter((e) => e.type === "yellow").length : ((f.st?.teams?.home?.yc ?? f.st?.home?.yc ?? 0) + (f.st?.teams?.away?.yc ?? f.st?.away?.yc ?? 0));
   const rc = events.length ? events.filter((e) => e.type === "red").length : ((f.st?.teams?.home?.rc ?? f.st?.home?.rc ?? 0) + (f.st?.teams?.away?.rc ?? f.st?.away?.rc ?? 0));
@@ -10094,58 +10104,52 @@ function computeRefereeMatchEval(f, events = [], matchObj: any = null, storedHis
       }).length
     : (Number(storedHist?.varOverturns) || 0);
   const tierInfo = classifyMatchTier(f);
-  const baseGrade = tierInfo.tier === "top" ? 8.05 : tierInfo.tier === "weak" ? 7.8 : 7.9;
+  const baseGrade = tierInfo.tier === "top" ? 7.8 : tierInfo.tier === "weak" ? 7.4 : 7.6;
 
   let controlDelta = 0;
-  if (yc >= 9 || fouls >= 42) controlDelta = -0.25;
-  else if (yc >= 7 || fouls >= 35) controlDelta = -0.15;
-  else if (yc <= 4 && fouls <= 26) controlDelta = 0.15;
-  else controlDelta = 0.05;
+  if (yc >= 9 || fouls >= 42) controlDelta = -0.5;
+  else if (yc >= 7 || fouls >= 35) controlDelta = -0.25;
+  else if (yc <= 4 && fouls <= 26) controlDelta = 0.25;
+  else controlDelta = 0.1;
 
   let varDelta = 0;
   if (varOverturns > 0) {
-    varDelta = -Math.min(0.6, +(varOverturns * 0.25).toFixed(2));
+    varDelta = -Math.min(1.0, +(varOverturns * 0.4).toFixed(2));
   } else if (varChecks > 0 && refErr === 0) {
-    varDelta = 0.05;
+    varDelta = 0.1;
   }
 
   let keyDecisionBonus = 0;
   if ((rc > 0 || pen > 0) && refErr === 0 && varOverturns === 0) {
-    keyDecisionBonus += 0.15;
+    keyDecisionBonus += 0.25;
   }
-  keyDecisionBonus = +Math.min(0.25, keyDecisionBonus).toFixed(2);
 
   let errorDelta = 0;
-  if (refErr > 0) errorDelta -= refErr * 0.85;
-  errorDelta = +Math.max(-2.5, errorDelta).toFixed(2);
+  if (refErr > 0) errorDelta -= refErr * 1.45;
+  errorDelta = +Math.max(-4.5, errorDelta).toFixed(2);
 
-  const objMatchRating = +clamp(baseGrade + controlDelta + keyDecisionBonus + varDelta + errorDelta, 5.0, 9.5).toFixed(2);
+  const objMatchRating = +clamp(baseGrade + controlDelta + keyDecisionBonus + varDelta + errorDelta, 2.0, 10.0).toFixed(2);
 
-  const rawAiEval = matchObj?.refereeReport || storedHist?.aiEval || null;
+  const rawAiEval = matchObj?.refereeReport || f?.refereeReport || storedHist?.aiEval || null;
   let aiEval: { rating: number; summary: string } | null = null;
   if (rawAiEval && typeof rawAiEval === "object") {
-    const aiR = Number(rawAiEval.rating);
-    if (Number.isFinite(aiR) && aiR >= 4 && aiR <= 10) {
+    const aiR = clampJudgeScore2to10(rawAiEval.rating);
+    if (aiR !== null) {
       aiEval = {
-        rating: +clamp(aiR, 5.0, 9.5).toFixed(2),
-        summary: String(rawAiEval.summary || rawAiEval.reason || "").trim().slice(0, 260)
+        rating: aiR,
+        summary: String(rawAiEval.summary || rawAiEval.reason || "").trim().slice(0, 320)
       };
     }
   }
 
-  let matchRating = objMatchRating;
-  let aiAdjustment = 0;
-  if (aiEval) {
-    let blended = aiEval.rating * 0.55 + objMatchRating * 0.45;
-    if (refErr > 0) blended = Math.min(blended, 6.85);
-    matchRating = +clamp(blended, 5.0, 9.5).toFixed(2);
-    aiAdjustment = +(matchRating - objMatchRating).toFixed(2);
-  }
+  const evalSource: "ai" | "fallback" = aiEval ? "ai" : "fallback";
+  const matchRating = aiEval ? aiEval.rating : objMatchRating;
+  const aiAdjustment = aiEval ? +(matchRating - objMatchRating).toFixed(2) : 0;
 
   return {
     yc, rc, pen, fouls, refErr, varChecks, varOverturns,
     tierInfo, baseGrade, controlDelta, keyDecisionBonus, varDelta, errorDelta,
-    objMatchRating, aiEval, aiAdjustment, matchRating,
+    objMatchRating, aiEval, aiAdjustment, matchRating, evalSource,
     disciplineDelta: controlDelta,
     topBonus: keyDecisionBonus
   };
@@ -10207,60 +10211,58 @@ function computeVarMatchEval(f, events = [], matchObj: any = null, storedVarHist
   }
 
   const tierInfo = classifyMatchTier(f);
-  const baseGrade = tierInfo.tier === "top" ? 8.0 : tierInfo.tier === "weak" ? 7.8 : 7.9;
-  const roleWeight = roleInMatch === "avar" ? 0.8 : 1.0;
+  const baseGrade = tierInfo.tier === "top" ? 7.8 : tierInfo.tier === "weak" ? 7.5 : 7.6;
+  const roleWeight = roleInMatch === "avar" ? 0.85 : 1.0;
 
   let interventionDelta = 0;
   if (varOverturns > 0 && refErr === 0) {
-    interventionDelta = +Math.min(0.4, (0.20 + (varOverturns - 1) * 0.10) * roleWeight).toFixed(2);
+    interventionDelta = +Math.min(0.8, (0.40 + (varOverturns - 1) * 0.20) * roleWeight).toFixed(2);
   } else if (varOverturns > 0 && refErr > 0) {
-    interventionDelta = +(0.10 * roleWeight).toFixed(2);
+    interventionDelta = +(0.20 * roleWeight).toFixed(2);
   } else if (varEpisodes > 0 && refErr === 0) {
-    interventionDelta = +(0.10 * roleWeight).toFixed(2);
+    interventionDelta = +(0.20 * roleWeight).toFixed(2);
   } else if ((rc > 0 || pen > 0 || goals > 0) && refErr === 0) {
-    interventionDelta = +(0.05 * roleWeight).toFixed(2);
+    interventionDelta = +(0.10 * roleWeight).toFixed(2);
   }
 
   let complexityDelta = 0;
   if (varEpisodes >= 4) {
-    complexityDelta = -0.10;
+    complexityDelta = -0.20;
   } else if ((rc > 0 || pen > 0 || varOverturns > 0) && refErr === 0) {
-    complexityDelta = +(0.10 * roleWeight).toFixed(2);
+    complexityDelta = +(0.20 * roleWeight).toFixed(2);
   }
 
   let errorDelta = 0;
   if (refErr > 0) {
-    errorDelta = -Math.min(2.2, +(refErr * 0.65 * roleWeight).toFixed(2));
+    errorDelta = -Math.min(4.0, +(refErr * 1.3 * roleWeight).toFixed(2));
   }
 
-  const objVarRating = +clamp(baseGrade + interventionDelta + complexityDelta + errorDelta, 5.0, 9.5).toFixed(2);
+  const objVarRating = +clamp(baseGrade + interventionDelta + complexityDelta + errorDelta, 2.0, 10.0).toFixed(2);
 
-  const rawAiVarEval = matchObj?.varReport || storedVarHist?.aiEval || null;
-  let aiEval: { rating: number; summary: string } | null = null;
+  const rawAiVarEval = matchObj?.varReport || f?.varReport || storedVarHist?.aiEval || null;
+  let aiEval: { rating: number; avarRating?: number; summary: string } | null = null;
   if (rawAiVarEval && typeof rawAiVarEval === "object") {
-    const aiR = Number(rawAiVarEval.rating);
-    if (Number.isFinite(aiR) && aiR >= 4 && aiR <= 10) {
+    const mainR = clampJudgeScore2to10(rawAiVarEval.rating);
+    const avarR = clampJudgeScore2to10(rawAiVarEval.avarRating);
+    const chosenR = roleInMatch === "avar" ? (avarR ?? mainR) : mainR;
+    if (chosenR !== null) {
       aiEval = {
-        rating: +clamp(aiR, 5.0, 9.5).toFixed(2),
-        summary: String(rawAiVarEval.summary || rawAiVarEval.reason || "").trim().slice(0, 260)
+        rating: chosenR,
+        ...(avarR !== null ? { avarRating: avarR } : {}),
+        summary: String(rawAiVarEval.summary || rawAiVarEval.reason || "").trim().slice(0, 320)
       };
     }
   }
 
-  let varMatchRating = objVarRating;
-  let aiAdjustment = 0;
-  if (aiEval) {
-    let blended = aiEval.rating * 0.55 + objVarRating * 0.45;
-    if (refErr > 0) blended = Math.min(blended, 7.05);
-    varMatchRating = +clamp(blended, 5.0, 9.5).toFixed(2);
-    aiAdjustment = +(varMatchRating - objVarRating).toFixed(2);
-  }
+  const evalSource: "ai" | "fallback" = aiEval ? "ai" : "fallback";
+  const varMatchRating = aiEval ? aiEval.rating : objVarRating;
+  const aiAdjustment = aiEval ? +(varMatchRating - objVarRating).toFixed(2) : 0;
 
   return {
     yc, rc, pen, goals, refErr,
     varCheckEvents, varEpisodes, varOverturns, varConfirmations,
     tierInfo, baseGrade, interventionDelta, complexityDelta, errorDelta, roleWeight,
-    objVarRating, aiEval, aiAdjustment, varMatchRating
+    objVarRating, aiEval, aiAdjustment, varMatchRating, evalSource
   };
 }
 function reconcileRefereeStats() {
@@ -10353,6 +10355,7 @@ function reconcileRefereeStats() {
         aiEval: evalRes.aiEval,
         aiAdjustment: evalRes.aiAdjustment,
         matchRating: evalRes.matchRating,
+        evalSource: evalRes.evalSource,
         disciplineDelta: evalRes.controlDelta,
         topBonus: evalRes.keyDecisionBonus,
         at: Date.now()
@@ -10400,6 +10403,7 @@ function reconcileRefereeStats() {
           aiEval: ve.aiEval,
           aiAdjustment: ve.aiAdjustment,
           varMatchRating: ve.varMatchRating,
+          evalSource: ve.evalSource,
           at: Date.now()
         });
       };
@@ -10432,7 +10436,8 @@ function reconcileRefereeStats() {
 
     if (Array.isArray(f.assistants) && Array.isArray(db.assistants)) {
       const hasVarOffsideOverturn = evs.some((e: any) => e.type === "offside" && e.disallowedGoal);
-      const asstMatchGrade = hasVarOffsideOverturn ? 7.65 : 7.95;
+      const aiAsstGrade = clampJudgeScore2to10(mObj?.assistantsReport?.rating ?? f?.assistantsReport?.rating);
+      const asstMatchGrade = aiAsstGrade !== null ? aiAsstGrade : (hasVarOffsideOverturn ? 6.8 : 7.5);
       for (const aname of f.assistants) {
         const a = db.assistants.find((x: any) => x.name === aname);
         if (a) {
@@ -10476,32 +10481,154 @@ function reconcileRefereeStats() {
 function updateRefereeStats(f, events = [], matchObj: any = null) {
   if (!db?.referees) return;
   const r = db.referees.find((x) => (f?.refereeId && x.id === f.refereeId) || (f?.refereeName && x.name === f.refereeName));
-  if (r && matchObj?.refereeReport) {
+  const rawHead = matchObj?.refereeReport || f?.refereeReport;
+  if (r && rawHead) {
     if (!Array.isArray(r.ratingHistory)) r.ratingHistory = [];
     const existing = r.ratingHistory.find((x: any) => x.fid === f.id);
-    const aiR = Number(matchObj.refereeReport.rating);
-    if (Number.isFinite(aiR)) {
-      const aiEval = { rating: +clamp(aiR, 5.0, 9.5).toFixed(2), summary: String(matchObj.refereeReport.summary || "").trim().slice(0, 260) };
+    const aiR = clampJudgeScore2to10(rawHead.rating);
+    if (aiR !== null) {
+      const aiEval = { rating: aiR, summary: String(rawHead.summary || "").trim().slice(0, 320) };
+      if (f) f.refereeReport = { ...aiEval, byAi: true };
       if (existing) existing.aiEval = aiEval;
       else r.ratingHistory.push({ fid: f.id, aiEval });
     }
   }
-  if (f && fixtureSupportsVar(f) && matchObj?.varReport) {
-    const aiVr = Number(matchObj.varReport.rating);
-    if (Number.isFinite(aiVr)) {
-      const varAiEval = { rating: +clamp(aiVr, 5.0, 9.5).toFixed(2), summary: String(matchObj.varReport.summary || "").trim().slice(0, 260) };
-      for (const vName of [f.varReferee, f.avarReferee]) {
+  const rawVar = matchObj?.varReport || f?.varReport;
+  if (f && fixtureSupportsVar(f) && rawVar) {
+    const mainVr = clampJudgeScore2to10(rawVar.rating);
+    const avarVr = clampJudgeScore2to10(rawVar.avarRating);
+    if (mainVr !== null) {
+      const summary = String(rawVar.summary || "").trim().slice(0, 320);
+      f.varReport = { rating: mainVr, ...(avarVr !== null ? { avarRating: avarVr } : {}), summary, byAi: true };
+      for (const [roleType, vName] of [["var", f.varReferee], ["avar", f.avarReferee]] as const) {
         if (!vName) continue;
         const vr = db.referees.find((x) => x.name && String(x.name).trim().toLowerCase() === String(vName).trim().toLowerCase());
         if (!vr) continue;
         if (!Array.isArray(vr.varRatingHistory)) vr.varRatingHistory = [];
+        const chosenRating = roleType === "avar" ? (avarVr ?? mainVr) : mainVr;
+        const varAiEval = { rating: chosenRating, ...(avarVr !== null ? { avarRating: avarVr } : {}), summary };
         const exV = vr.varRatingHistory.find((x: any) => x.fid === f.id);
         if (exV) exV.aiEval = varAiEval;
         else vr.varRatingHistory.push({ fid: f.id, aiEval: varAiEval });
       }
     }
   }
+  const rawAsst = matchObj?.assistantsReport || f?.assistantsReport;
+  if (f && rawAsst) {
+    const asstR = clampJudgeScore2to10(rawAsst.rating);
+    if (asstR !== null) {
+      f.assistantsReport = { rating: asstR, summary: String(rawAsst.summary || "").trim().slice(0, 320), byAi: true };
+    }
+  }
   reconcileRefereeStats();
+}
+async function evaluateMatchRefereesWithAI(
+  f: any,
+  matchObjInput: any = null,
+  opts: { force?: boolean; saveMatch?: boolean } = {}
+): Promise<{ refereeReport: any; varReport: any; assistantsReport: any } | null> {
+  if (!f || !hasLLM()) return null;
+  const mObj = matchObjInput || getMatch(f.id) || {};
+  const supportsVar = fixtureSupportsVar(f) && !!(f.varReferee || f.avarReferee);
+  const hasAssts = Array.isArray(f.assistants) && f.assistants.length > 0;
+  const curHead = mObj.refereeReport || f.refereeReport || null;
+  const curVar = mObj.varReport || f.varReport || null;
+  const curAsst = mObj.assistantsReport || f.assistantsReport || null;
+  const needHead = !!(f.refereeId || f.refereeName) && (opts.force || !curHead || clampJudgeScore2to10(curHead.rating) === null);
+  const needVar = supportsVar && (opts.force || !curVar || clampJudgeScore2to10(curVar.rating) === null);
+  const needAsst = hasAssts && (opts.force || !curAsst || clampJudgeScore2to10(curAsst.rating) === null);
+  if (!needHead && !needVar && !needAsst) {
+    return { refereeReport: curHead, varReport: curVar, assistantsReport: curAsst };
+  }
+
+  const events = Array.isArray(mObj.events) ? mObj.events : [];
+  const tierInfo = classifyMatchTier(f);
+  const headRefObj = (db.referees || []).find((x) => x.id === f.refereeId || (f.refereeName && x.name === f.refereeName));
+  const varRefObj = f.varReferee ? (db.referees || []).find((x) => x.name === f.varReferee) : null;
+  const avarRefObj = f.avarReferee ? (db.referees || []).find((x) => x.name === f.avarReferee) : null;
+
+  const yc = events.length ? events.filter((e) => e.type === "yellow").length : ((f.st?.teams?.home?.yc ?? f.st?.home?.yc ?? 0) + (f.st?.teams?.away?.yc ?? f.st?.away?.yc ?? 0));
+  const rc = events.length ? events.filter((e) => e.type === "red").length : ((f.st?.teams?.home?.rc ?? f.st?.home?.rc ?? 0) + (f.st?.teams?.away?.rc ?? f.st?.away?.rc ?? 0));
+  const pen = events.length ? events.filter((e) => e.type === "pen_goal" || e.type === "pen_miss" || e.type === "penalty").length : ((f.st?.teams?.home?.penF ?? f.st?.home?.penF ?? 0) + (f.st?.teams?.away?.penF ?? f.st?.away?.penF ?? 0));
+  const fouls = events.length ? events.filter((e) => e.type === "foul").length : ((f.st?.teams?.home?.fo ?? f.st?.home?.fo ?? 0) + (f.st?.teams?.away?.fo ?? f.st?.away?.fo ?? 0));
+  const refErr = events.length ? events.filter((e) => e.type === "ref_error").length : ((f.st?.teams?.home?.refF ?? f.st?.home?.refF ?? 0) + (f.st?.teams?.away?.refF ?? f.st?.away?.refF ?? 0));
+  const varEp = extractVarEpisodesFromEvents(events);
+
+  const keyTypes = new Set(["goal", "own_goal", "penalty", "pen_goal", "pen_miss", "red", "yellow", "var", "ref_error", "verbal_warning", "incident"]);
+  const keyEvents = events
+    .filter((e: any) => e && (keyTypes.has(e.type) || (e.type === "offside" && e.disallowedGoal)))
+    .slice(0, 42)
+    .map((e: any) => `${e.min}' [${e.type}${e.disallowedGoal ? "/offside-отмена" : ""}${e.team && e.team !== "none" ? `/${e.team}` : ""}] ${String(e.text || "").trim().slice(0, 140)}`)
+    .join("\n");
+
+  const sys = `Ты — главный инспектор судейского комитета РФС. Оценивай работу футбольных арбитров, судей ВАР (VAR/AVAR) и лайнсменов строго объективно по шкале от 2.0 до 10.0 (шаг 0.1), анализируя реальный ход матча, сложность игры и ключевые решения.
+Шкала оценок (2.0–10.0):
+• 9.0–10.0 — выдающееся, эталонное судейство (сложнейший матч/дерби или множество острых моментов без единой грубой ошибки, идеальный контроль игры / спасительные точные решения ВАР).
+• 7.5–8.9 — сильная и уверенная работа (грамотный контроль темпа, верные карточки/пенальти, качественные проверки ВАР, без грубых ошибок).
+• 6.0–7.4 — средняя/неоднозначная работа (мелкие помарки, потеря темпа, переизбыток свистков или 1 спорный эпизод, исправленный ВАР).
+• 4.0–5.9 — слабое судейство (существенные ошибки, невыдержанная линия, пропущенный пенальти/КК или грубый просчёт при наличии ВАР).
+• 2.0–3.9 — провал / судейский скандал (грубейшие результативные ошибки, хаос на поле или полное бездействие ВАР при явных ошибках).
+Отвечай строго валидным JSON без markdown.`;
+
+  const compText = f.label || (f.comp === "rpl" ? "РПЛ" : f.comp === "fnl" ? "Первая лига (ФНЛ)" : f.comp === "cup" ? "FONBET Кубок России" : f.comp === "supercup" ? "Суперкубок России" : String(f.comp || "").toUpperCase());
+  const prompt = `Матч: ${tn(f.home)} — ${tn(f.away)}, счёт ${f.hg ?? 0}:${f.ag ?? 0}${f.pen ? ` (пен. ${f.pen[0]}:${f.pen[1]})` : ""}.
+Турнир: ${compText} · Статус/сложность: ${tierInfo.label} (${tierInfo.reason}) · Дата: ${f.date || "—"}${f.weather ? ` · Погода: ${f.weather}` : ""}.
+Бригада:
+- Главный арбитр: ${f.refereeName || "не указан"}${headRefObj?.bio ? ` (${String(headRefObj.bio).slice(0, 220)})` : ""}
+${supportsVar ? `- VAR: ${f.varReferee || "—"}${varRefObj?.bio ? ` (${String(varRefObj.bio).slice(0, 160)})` : ""}\n- AVAR: ${f.avarReferee || "—"}` : "- Система VAR в этом матче не использовалась"}
+${hasAssts ? `- Помощники (лайнсмены): ${f.assistants.join(", ")}` : ""}
+Сухая статистика: фолов ${fouls}, ЖК ${yc}, КК ${rc}, пенальти ${pen}, судейских ошибок (ref_error) ${refErr}, проверок ВАР (эпизодов) ${varEp.varEpisodes} (пересмотров ${varEp.varOverturns}).
+${f.note ? `Заметка по матчу: ${String(f.note).slice(0, 240)}\n` : ""}${keyEvents ? `Ключевые события матча:\n${keyEvents}` : "Подробная поминутная хроника отсутствует — оцени исходя из уровня матча, счёта и статистики карточек/фолов/ошибок."}
+
+Верни JSON:
+{
+  "referee_eval": { "rating": число_2_0_до_10_0, "summary": "1–2 живых предложения разбора работы главного арбитра именно в этом матче" }${supportsVar ? `,
+  "var_eval": { "rating": число_2_0_до_10_0, "avarRating": число_2_0_до_10_0, "summary": "1–2 предложения разбора работы видеоассистентов VAR/AVAR" }` : ""}${hasAssts ? `,
+  "assistants_eval": { "rating": число_2_0_до_10_0, "summary": "1 короткое предложение о работе ассистентов на линии" }` : ""}
+}`;
+
+  const parsed = await llmJSON(sys, prompt, { task: "referee_eval_ai", temp: 0.45, max: 1600 });
+  const outRef = (parsed?.referee_eval && clampJudgeScore2to10(parsed.referee_eval.rating) !== null)
+    ? {
+        rating: clampJudgeScore2to10(parsed.referee_eval.rating)!,
+        summary: String(parsed.referee_eval.summary || "").trim().slice(0, 320),
+        byAi: true,
+        evaluatedAt: Date.now()
+      }
+    : curHead;
+  const outVar = supportsVar && parsed?.var_eval && clampJudgeScore2to10(parsed.var_eval.rating) !== null
+    ? {
+        rating: clampJudgeScore2to10(parsed.var_eval.rating)!,
+        ...(clampJudgeScore2to10(parsed.var_eval.avarRating) !== null ? { avarRating: clampJudgeScore2to10(parsed.var_eval.avarRating)! } : {}),
+        summary: String(parsed.var_eval.summary || "").trim().slice(0, 320),
+        byAi: true,
+        evaluatedAt: Date.now()
+      }
+    : curVar;
+  const outAsst = hasAssts && parsed?.assistants_eval && clampJudgeScore2to10(parsed.assistants_eval.rating) !== null
+    ? {
+        rating: clampJudgeScore2to10(parsed.assistants_eval.rating)!,
+        summary: String(parsed.assistants_eval.summary || "").trim().slice(0, 260),
+        byAi: true,
+        evaluatedAt: Date.now()
+      }
+    : curAsst;
+
+  if (outRef) f.refereeReport = { ...outRef };
+  if (outVar) f.varReport = { ...outVar };
+  if (outAsst) f.assistantsReport = { ...outAsst };
+  if (matchObjInput) {
+    if (outRef) matchObjInput.refereeReport = outRef;
+    if (outVar) matchObjInput.varReport = outVar;
+    if (outAsst) matchObjInput.assistantsReport = outAsst;
+  }
+  if (opts.saveMatch !== false && mObj && (mObj.events || mObj.ctx)) {
+    if (outRef) mObj.refereeReport = outRef;
+    if (outVar) mObj.varReport = outVar;
+    if (outAsst) mObj.assistantsReport = outAsst;
+    await putMatchNow(f.id, mObj);
+  }
+  return { refereeReport: outRef, varReport: outVar, assistantsReport: outAsst };
 }
 function assignFixtureWeather(f) {
   if (!f) return f;
@@ -17214,7 +17341,7 @@ ${lineText(ctx, "away")}
 
 ${broadcastBlock}
 
-Сгенерируй сводку всего матча (минуты 1–${mf.totalMinutes}, формат: ${mf.label}${tbRule.isCustom ? `, ${tbRule.shortLabel}` : ""}) строго в валидном JSON без markdown-обёртки: {"events":[...],"stats":{...},"energy_spent":{"Имя Фамилия":{"spent":число_0_60,"reason":"кратко за какую работу"}},"referee_eval":{"rating":число_5_0_9_5,"summary":"кратко оценка судейства"}${supportsVar ? `,"var_eval":{"rating":число_5_0_9_5,"summary":"кратко оценка работы ВАР"}` : ""},"stadium_eval":{"totalAttendance":целое,"awayFans":целое,"atmosphereSummary":"кратко атмосфера трибун"},"note":"..."}. Прематч и поминутная хроника не нужны. Голы указывай напрямую событиями "goal"/"own_goal" без предшествующего события "shot", а fulltime ставь на ${mf.totalMinutes}-й минуте.${ctx.friendlyConditions ? " Обязательно учти и буквально исполни все пользовательские условия матча!" : ""}
+Сгенерируй сводку всего матча (минуты 1–${mf.totalMinutes}, формат: ${mf.label}${tbRule.isCustom ? `, ${tbRule.shortLabel}` : ""}) строго в валидном JSON без markdown-обёртки: {"events":[...],"stats":{...},"energy_spent":{"Имя Фамилия":{"spent":число_0_60,"reason":"кратко за какую работу"}},"referee_eval":{"rating":число_2_0_10_0,"summary":"кратко оценка судейства"}${supportsVar ? `,"var_eval":{"rating":число_2_0_10_0,"avarRating":число_2_0_10_0,"summary":"кратко оценка работы ВАР"}` : ""},"assistants_eval":{"rating":число_2_0_10_0,"summary":"кратко работа лайнсменов"},"stadium_eval":{"totalAttendance":целое,"awayFans":целое,"atmosphereSummary":"кратко атмосфера трибун"},"note":"..."}. Прематч и поминутная хроника не нужны. Голы указывай напрямую событиями "goal"/"own_goal" без предшествующего события "shot", а fulltime ставь на ${mf.totalMinutes}-й минуте.${ctx.friendlyConditions ? " Обязательно учти и буквально исполни все пользовательские условия матча!" : ""}
 ОЦЕНКА ЭНЕРГИИ В "energy_spent": оцени индивидуально каждого игравшего игрока (старт + вышедшие на замену) по ПРОДЕЛАННОЙ РАБОТЕ, НЕ по шаблону минут: вратарь (ВР) почти стоит в воротах и тратит 3–11% (до 15% при шквале сейвов); защитник в низком блоке без беготни — 11–18%; обычный матч полевого — 18–28%; интенсивный прессинг/рывки по бровке/меньшинство — 30–46%; вышедшие в конце — 3–14%.`;
     if (String(ctx.adminMatchNote || "").trim()) {
       u += `\n\n[\u041F\u041E\u041C\u0415\u0422\u041A\u0410 \u0410\u0414\u041C\u0418\u041D\u0418\u0421\u0422\u0420\u0410\u0422\u041E\u0420\u0410 \u041F\u041E \u042D\u0422\u041E\u041C\u0423 \u041C\u0410\u0422\u0427\u0423 (\u0443\u0447\u0442\u0438 \u0432 \u0445\u043E\u0434\u0435 \u0438\u0433\u0440\u044B \u0438 \u043A\u043E\u043C\u043C\u0435\u043D\u0442\u0430\u0440\u0438\u044F\u0445, \u0441\u0442\u0440\u043E\u0433\u043E \u0441\u043E\u0431\u043B\u044E\u0434\u0430\u044F \u0444\u043E\u0440\u043C\u0430\u0442 JSON)]:\n${String(ctx.adminMatchNote).trim()}`;
@@ -17292,7 +17419,8 @@ ${broadcastBlock}
 - Формат: "energy_spent": {"Имя Фамилия": {"spent": целое_0_60, "reason": "коротко почему"}}.
 - Вратари (ВР) почти всё время стоят в воротах, мало бегают и мало устают: 3–10% в обычной игре, 11–16% лишь при множестве сейвов/выходов.
 - Если защитник/опорник стоял сзади и мало двигался — 10–17%. Обычный рабочий матч полевого основы — 18–28%. Жёсткий прессинг весь матч, постоянные рывки по флангу, игра в меньшинстве, длинный выезд, тяжёлое поле/жара — 30–46%. Замены в концовке — 3–14%.
-ОЦЕНКА ГЛАВНОГО СУДЬИ В "state_at_end.referee_eval": оцени качество работы главного арбитра ИМЕННО В ЭТОМ МАТЧЕ по 10-балльной шкале (5.0–9.5): {"rating": число, "summary": "кратко за что оценка"}. Закономерная КК или точный пенальти НЕ снижают оценку, если решение верное и игра под контролем.${supportsVar ? `\nОЦЕНКА ВИДЕОАССИСТЕНТОВ ВАР В "state_at_end.var_eval": оцени работу ВАР/АВАР ИМЕННО В ЭТОМ МАТЧЕ (5.0–9.5): {"rating": число, "summary": "кратко за что оценка"} (точные пересмотры и отсутствие пропущенных грубых ошибок — 8.0–9.0, спокойная чистая работа — 7.8–8.2, пропущенная ошибка при наличии ВАР — снижение оценки).` : ""}
+ОЦЕНКА ГЛАВНОГО СУДЬИ В "state_at_end.referee_eval": оцени качество работы главного арбитра ИМЕННО В ЭТОМ МАТЧЕ строго по шкале от 2.0 до 10.0: {"rating": число, "summary": "кратко за что оценка"}. 9.0–10.0 за блестящее судейство сложного матча; 7.5–8.9 за уверенную работу; 6.0–7.4 при заметных помарках; 2.0–5.9 при серьёзных или грубых ошибках. Закономерная КК или точный пенальти НЕ снижают оценку.${supportsVar ? `\nОЦЕНКА ВИДЕОАССИСТЕНТОВ ВАР В "state_at_end.var_eval": оцени работу VAR и AVAR ИМЕННО В ЭТОМ МАТЧЕ по шкале от 2.0 до 10.0: {"rating": число, "avarRating": число, "summary": "кратко за что оценка"} (9.0–10.0 за идеальные спасительные пересмотры; 7.5–8.9 за чёткую безошибочную работу; 2.0–5.9 при пропущенной грубой ошибке при включённом ВАР).` : ""}
+ОЦЕНКА ЛАЙНСМЕНОВ В "state_at_end.assistants_eval": {"rating": число_2_0_10_0, "summary": "кратко по офсайдам и работе на линии"}.
 ОБЯЗАТЕЛЬНЫЕ ПОСЛЕМАТЧЕВЫЕ ИНТЕРВЬЮ И ОЦЕНКИ В ТОМ ЖЕ JSON ("state_at_end"):
 1) "interviews_post":
    - "postMatchHome": массив из 2–3 Q&A главного тренера «${H}» (${cHomeName}) после финального свистка (разбор ОБЕИХ половин матча, перестроек после перерыва, замен, выездной дороги/физики, судейства/VAR и итога).
@@ -19459,6 +19587,7 @@ function extractCanonicalMatchPayload(r: any) {
   const energySpent = rawState.energy_spent ?? rawState.fatigue_report ?? root.energy_spent ?? root.fatigue_report ?? null;
   const refereeEval = rawState.referee_eval ?? root.referee_eval ?? null;
   const varEval = rawState.var_eval ?? root.var_eval ?? null;
+  const assistantsEval = rawState.assistants_eval ?? root.assistants_eval ?? null;
   const awayLogisticsEval = rawState.away_logistics_eval ?? rawState.awayLogisticsEval ?? root.away_logistics_eval ?? null;
   const stadiumEval = rawState.stadium_eval ?? rawState.stadiumEval ?? root.stadium_eval ?? root.stadiumEval ?? null;
   const interviewsPart1 = rawState.interviews_part1 ?? rawState.interviewsPart1 ?? root.interviews_part1 ?? null;
@@ -19480,6 +19609,7 @@ function extractCanonicalMatchPayload(r: any) {
       energy_spent: energySpent,
       referee_eval: refereeEval,
       var_eval: varEval,
+      assistants_eval: assistantsEval,
       away_logistics_eval: awayLogisticsEval,
       stadium_eval: stadiumEval,
       interviews_part1: interviewsPart1,
@@ -19622,6 +19752,9 @@ async function genPeriod(a, b, ctx, prev, note, depth = 0, onAtomicSuccess?: (se
           motmInterview: payload.stateAtEnd.motmInterview || null
         };
       }
+      if (b >= totalMin && payload.stateAtEnd.assistants_eval) {
+        ctx._assistantsEval = payload.stateAtEnd.assistants_eval;
+      }
       const rawEnergy = b >= totalMin ? payload.stateAtEnd.energy_spent : null;
       const rawRefEval = b >= totalMin ? payload.stateAtEnd.referee_eval : null;
       const rawVarEval = b >= totalMin ? payload.stateAtEnd.var_eval : null;
@@ -19656,13 +19789,14 @@ async function genPeriod(a, b, ctx, prev, note, depth = 0, onAtomicSuccess?: (se
 var LIGHT_SYS_ADD = `
 
 ═══ РЕЖИМ СВОДКИ МАТЧА (ПЕРЕОПРЕДЕЛЯЕТ РАЗДЕЛ 2 ПРОМТА ПРО SHOT->GOAL И РАЗДЕЛ 11) ═══
-Это матч нижней лиги или медиалиги: поминутная хроника, прематч (раздел 0) и послематчевые реплики не нужны. Учитывай ВСЕ входные данные (профили, стиль и форму игроков, место в таблице, тренеров, схемы, конкретные тактические установки, тренировочный процесс, речь тренера, погоду, газон, мотивацию, целевой сценарий матча), но верни только итог одним JSON: {"events":[...],"stats":{...},"energy_spent":{...},"referee_eval":{"rating":число_5_0_9_5,"summary":"..."},"var_eval":{"rating":число_5_0_9_5,"summary":"..."},"stadium_eval":{"totalAttendance":целое,"awayFans":целое,"atmosphereSummary":"..."},"note":"..."}.
+Это матч нижней лиги или медиалиги: поминутная хроника, прематч (раздел 0) и послематчевые реплики не нужны. Учитывай ВСЕ входные данные (профили, стиль и форму игроков, место в таблице, тренеров, схемы, конкретные тактические установки, тренировочный процесс, речь тренера, погоду, газон, мотивацию, целевой сценарий матча), но верни только итог одним JSON: {"events":[...],"stats":{...},"energy_spent":{...},"referee_eval":{"rating":число_2_0_10_0,"summary":"..."},"var_eval":{"rating":число_2_0_10_0,"avarRating":число_2_0_10_0,"summary":"..."},"assistants_eval":{"rating":число_2_0_10_0,"summary":"..."},"stadium_eval":{"totalAttendance":целое,"awayFans":целое,"atmosphereSummary":"..."},"note":"..."}.
 events — только значимые события всего матча (по указанному во входных данных формату времени): все голы и автоголы (players: [автор, ассистент, если есть]), пенальти, жёлтые и красные карточки (включая редкие карточки тренеру/штабу через "person" + "role": "head"|"staff", "players": [] или запасному на скамейке через "players": ["Имя со скамейки"]), травмы, замены, ошибки судьи/VAR, событие fulltime в конце основного времени. Не более 30 событий, text — одна короткая строка. Поля min/sec/team/type/players/text — как в разделе 11. Никаких pass/dribble/shot/save/possession — голы указываются сразу событием "goal" или "own_goal" БЕЗ отдельного "shot".
 ОБЯЗАТЕЛЬНО: строго соблюдай заданный во входных данных целевой счёт и количество голов каждой команды (НИ В КОЕМ СЛУЧАЕ не своди матчи к 1:1, если целевой счёт иной!). Передай характер и нерв именно этого матча по турнирной мотивации (битва за 1-е место/вылет, дерби, товарищеский матч), а не усреднённый шаблон.
 stats — {"home":{"shots":int,"shots_on_target":int,"xg":число,"corners":int,"fouls":int,"offsides":int,"tackles":int,"possession":int},"away":{...}}. Цифры согласованы с событиями: удары в створ не меньше голов, удары не меньше ударов в створ, фолов не меньше карточек, владение двух команд в сумме 100.
 energy_spent — {"Имя Фамилия":{"spent":целое_0_60,"reason":"кратко за какую работу"}} для каждого участника матча по реальной работе на поле (ВР: 3–11%, спокойный ЦЗ: 10–18%, обычный полевой: 18–28%, высокий прессинг/рывки: 30–46%, выход в конце: 3–14%).
-referee_eval — {"rating":число_5_0_9_5,"summary":"одно предложение оценки работы судьи в этом матче"}.
-var_eval — {"rating":число_5_0_9_5,"summary":"одно предложение оценки работы видеоассистентов ВАР (если VAR включён в этом матче)"}.
+referee_eval — {"rating":число_2_0_10_0,"summary":"одно предложение оценки работы судьи от ИИ (2.0–10.0) в этом матче"}.
+var_eval — {"rating":число_2_0_10_0,"avarRating":число_2_0_10_0,"summary":"одно предложение оценки работы видеоассистентов ВАР от ИИ (если VAR включён в этом матче)"}.
+assistants_eval — {"rating":число_2_0_10_0,"summary":"короткая оценка работы помощников судьи"}.
 stadium_eval — живая оценка трибун и посещаемости на основе афиши, погоды, цены билетов, шоу и работы с болельщиками (без фиксированных +%).
 note — одно предложение об игре, отражающее реальный ход, сценарий и итоговый счёт матча. Счёт движок считает по событиям goal/own_goal.`;
 
@@ -20168,6 +20302,7 @@ async function genLight(ctx) {
       const rawEnergy = payload.stateAtEnd.energy_spent;
       const rawRefEval = payload.stateAtEnd.referee_eval;
       const rawVarEval = payload.stateAtEnd.var_eval;
+      if (payload.stateAtEnd.assistants_eval) ctx._assistantsEval = payload.stateAtEnd.assistants_eval;
       return await runEtAfterLight({ events, stats, note, energyReport: rawEnergy, refereeReport: rawRefEval, varReport: rawVarEval });
     } catch (e: any) {
       lastErr = e.message;
@@ -20928,6 +21063,17 @@ async function runMatch(id, opts = {}) {
       const aiRatingsPayload = ctx._matchRatingsData && Array.isArray(ctx._matchRatingsData.ratings) && ctx._matchRatingsData.ratings.length > 0
         ? ctx._matchRatingsData
         : null;
+      let assistantsReport: any = ctx._assistantsEval || null;
+      if (hasLLM() && (!refereeReport || (fixtureSupportsVar(f) && (f.varReferee || f.avarReferee) && !varReport))) {
+        try {
+          const aiRes = await evaluateMatchRefereesWithAI(f, { events, ctx, light, lightStats, note, refereeReport, varReport, assistantsReport }, { saveMatch: false });
+          if (aiRes?.refereeReport) refereeReport = aiRes.refereeReport;
+          if (aiRes?.varReport) varReport = aiRes.varReport;
+          if (aiRes?.assistantsReport) assistantsReport = aiRes.assistantsReport;
+        } catch (refAiErr: any) {
+          console.warn("post-match AI referee eval:", refAiErr?.message || refAiErr);
+        }
+      }
       await putMatchNow(id, {
         events,
         ctx,
@@ -20937,6 +21083,7 @@ async function runMatch(id, opts = {}) {
         energyReport,
         refereeReport,
         varReport,
+        ...(assistantsReport ? { assistantsReport } : {}),
         ...(aiRatingsPayload ? { aiMatchRatings: aiRatingsPayload } : {}),
         ...(interviews ? { interviews } : {}),
         ...(interviews?.motm?.playerId ? { aiMotmId: interviews.motm.playerId } : {}),
@@ -34330,13 +34477,108 @@ async function syncDatabaseWithSecretsIfChanged(req?: any) {
 }
 await initOrReloadDatabaseStorage({ isBoot: true });
 app.get("/api/admin/referees", admin, async (req, res) => {
-  const doneVarIds = (db.fixtures || [])
-    .filter((f) => f && f.status === "done" && (f.varReferee || f.avarReferee || f.refereeId || f.refereeName))
-    .map((f) => f.id);
+  const doneRefs = (db.fixtures || [])
+    .filter((f) => f && f.status === "done" && (f.varReferee || f.avarReferee || f.refereeId || f.refereeName));
+  const doneVarIds = doneRefs.map((f) => f.id);
   await ensureMatches(doneVarIds);
   reconcileRefereeStats();
+  let totalHeadDone = 0;
+  let missingHeadAi = 0;
+  let totalVarDone = 0;
+  let missingVarAi = 0;
+  for (const f of doneRefs) {
+    const mObj = getMatch(f.id);
+    if (f.refereeId || f.refereeName) {
+      totalHeadDone++;
+      const rRep = mObj?.refereeReport || f.refereeReport;
+      if (!rRep || clampJudgeScore2to10(rRep.rating) === null) missingHeadAi++;
+    }
+    if (fixtureSupportsVar(f) && (f.varReferee || f.avarReferee)) {
+      totalVarDone++;
+      const vRep = mObj?.varReport || f.varReport;
+      if (!vRep || clampJudgeScore2to10(vRep.rating) === null) missingVarAi++;
+    }
+  }
   const list = [...db.referees || []].sort((a, b) => (b.rating || 0) - (a.rating || 0) || (b.matches || 0) - (a.matches || 0) || getRefereeSeedRating(b) - getRefereeSeedRating(a));
-  res.json({ referees: list, assistants: db.assistants || [] });
+  res.json({
+    referees: list,
+    assistants: db.assistants || [],
+    aiStatus: {
+      hasLLM: hasLLM(),
+      totalHeadDone,
+      missingHeadAi,
+      totalVarDone,
+      missingVarAi
+    }
+  });
+});
+app.post("/api/admin/referees/evaluate-ai", admin, async (req, res) => {
+  if (!hasLLM()) {
+    return fail(res, "Не настроен ключ нейросети для оценки судейства");
+  }
+  const force = !!req.body?.force;
+  const refereeId = String(req.body?.refereeId || "").trim();
+  const limit = Math.max(1, Math.min(100, Number(req.body?.limit) || 60));
+  const targetRef = refereeId ? (db.referees || []).find((x) => x.id === refereeId) : null;
+  const allDone = (db.fixtures || []).filter((f) => {
+    if (!f || f.status !== "done") return false;
+    if (!(f.refereeId || f.refereeName || f.varReferee || f.avarReferee)) return false;
+    if (targetRef) {
+      return f.refereeId === targetRef.id || f.refereeName === targetRef.name || f.varReferee === targetRef.name || f.avarReferee === targetRef.name;
+    }
+    return true;
+  });
+  await ensureMatches(allDone.map((f) => f.id));
+  const todo = allDone.filter((f) => {
+    if (force) return true;
+    const mObj = getMatch(f.id);
+    const needHead = !!(f.refereeId || f.refereeName) && clampJudgeScore2to10((mObj?.refereeReport || f.refereeReport)?.rating) === null;
+    const needVar = fixtureSupportsVar(f) && !!(f.varReferee || f.avarReferee) && clampJudgeScore2to10((mObj?.varReport || f.varReport)?.rating) === null;
+    const needAsst = Array.isArray(f.assistants) && f.assistants.length > 0 && clampJudgeScore2to10((mObj?.assistantsReport || f.assistantsReport)?.rating) === null;
+    return needHead || needVar || needAsst;
+  }).slice(0, limit);
+
+  let evaluated = 0;
+  let failed = 0;
+  let lastErr = "";
+  const BATCH = 4;
+  for (let i = 0; i < todo.length; i += BATCH) {
+    const chunk = todo.slice(i, i + BATCH);
+    await Promise.all(chunk.map(async (f) => {
+      try {
+        await evaluateMatchRefereesWithAI(f, getMatch(f.id), { force, saveMatch: true });
+        evaluated++;
+      } catch (e: any) {
+        failed++;
+        lastErr = e?.message || String(e);
+      }
+    }));
+  }
+  reconcileRefereeStats();
+  save();
+  if (evaluated === 0 && failed > 0) {
+    return fail(res, "Не удалось получить оценки от ИИ: " + lastErr);
+  }
+  res.json({ ok: 1, totalTargets: todo.length, evaluated, failed, lastErr: failed ? lastErr : "" });
+});
+app.post("/api/admin/referee/evaluate-match-ai", admin, async (req, res) => {
+  if (!hasLLM()) {
+    return fail(res, "Не настроен ключ нейросети для оценки судейства");
+  }
+  const fid = String(req.body?.fid || "").trim();
+  const f = fx(fid);
+  if (!f || f.status !== "done") {
+    return fail(res, "Завершённый матч не найден", 404);
+  }
+  await ensureMatches([f.id]);
+  try {
+    const out = await evaluateMatchRefereesWithAI(f, getMatch(f.id), { force: true, saveMatch: true });
+    reconcileRefereeStats();
+    save();
+    return res.json({ ok: 1, ...out });
+  } catch (e: any) {
+    return fail(res, "Ошибка ИИ при оценке матча: " + (e?.message || e));
+  }
 });
 app.post("/api/admin/referees/portfolios-all", admin, async (req, res) => {
   const refs = db.referees || [];
@@ -34481,6 +34723,7 @@ app.get("/api/admin/referee/:id/details", admin, async (req, res) => {
       aiEval,
       aiAdjustment,
       matchRating,
+      evalSource: evalStats.evalSource || (aiEval ? "ai" : "fallback"),
       varEpisodes: varEvalStats?.varEpisodes ?? 0,
       varConfirmations: varEvalStats?.varConfirmations ?? 0,
       varBaseGrade: varEvalStats?.baseGrade ?? null,
@@ -34490,7 +34733,8 @@ app.get("/api/admin/referee/:id/details", admin, async (req, res) => {
       varRoleWeight: varEvalStats?.roleWeight ?? 1,
       varAiEval: varEvalStats?.aiEval ?? null,
       varAiAdjustment: varEvalStats?.aiAdjustment ?? 0,
-      varMatchRating: varEvalStats?.varMatchRating ?? null
+      varMatchRating: varEvalStats?.varMatchRating ?? null,
+      varEvalSource: varEvalStats?.evalSource || (varEvalStats?.aiEval ? "ai" : "fallback")
     });
   }
   history.sort((a, b) => {
@@ -34502,45 +34746,50 @@ app.get("/api/admin/referee/:id/details", admin, async (req, res) => {
 
   for (const h of history) {
     if (h.roleInMatch === "var" || h.roleInMatch === "avar") {
-      const varBaseReason = h.tier === "top"
-        ? `Повышенная ответственность топового матча («${h.tierReason}») — базовая оценка ВАР 8.00.`
-        : h.tier === "weak"
-          ? `Рядовой матч («${h.tierReason}») — базовая оценка ВАР 7.80.`
-          : `Стандартный матч тура — базовая оценка ВАР 7.90.`;
-      const roleNote = h.roleInMatch === "avar" ? " (AVAR: коэф. участия 0.80)" : "";
-      const intReason = h.varOverturns > 0 && h.refErr === 0
-        ? `Точное вмешательство ВАР (${h.varOverturns} пересмотр(а), ${h.varEpisodes} пров.) — исправлено ключевое решение${roleNote}.`
-        : h.varOverturns > 0 && h.refErr > 0
-          ? `Есть точный пересмотр (${h.varOverturns}), но в матче осталась пропущенная ошибка${roleNote}.`
-          : h.varEpisodes > 0 && h.refErr === 0
-            ? `Проверено эпизодов: ${h.varEpisodes}, решения арбитра в поле подтверждены без ошибок${roleNote}.`
-            : h.varInterventionDelta > 0
-              ? `Чистая «тихая» проверка голов и ключевых моментов без лишних пауз${roleNote}.`
-              : `Спокойный матч — оснований для вмешательства ВАР не возникло.`;
-      const cplxReason = h.varComplexityDelta < 0
-        ? `Большое число видеопауз (${h.varEpisodes} эпизодов) замедлило ритм игры.`
-        : h.varComplexityDelta > 0
-          ? `Сложные ключевые эпизоды (${h.rc ? `${h.rc} КК` : ""}${h.rc && h.penCount ? ", " : ""}${h.penCount ? `${h.penCount} пен.` : ""}${h.varOverturns ? `${h.rc || h.penCount ? ", " : ""}${h.varOverturns} пересм.` : ""}) отработаны чётко${roleNote}.`
-          : `Стандартная нагрузка видеокомнаты без затяжных задержек.`;
-      const vErrReason = h.varErrorDelta < 0
-        ? `При работающем ВАР в протоколе зафиксированы ошибки (${h.refErr})${roleNote}.`
-        : `Пропущенных грубых ошибок бригадой ВАР нет — 0.00.`;
-      h.varFactors = [
-        { key: "base", label: "База по статусу матча", delta: Number(h.varBaseGrade || 7.9), isBase: true, reason: varBaseReason },
-        { key: "intervention", label: "Точность проверок и пересмотры", delta: Number(h.varInterventionDelta || 0), reason: intReason },
-        { key: "complexity", label: "Сложность эпизодов и темп", delta: Number(h.varComplexityDelta || 0), reason: cplxReason },
-        { key: "errors", label: "Пропущенные ошибки", delta: Number(h.varErrorDelta || 0), reason: vErrReason }
-      ];
-      if (h.varAiEval) {
-        h.varFactors.push({
-          key: "ai",
-          label: "Коррекция ИИ-инспектора ВАР",
-          delta: Number(h.varAiAdjustment || 0),
-          reason: `Оценка инспектора ВАР: ${Number(h.varAiEval.rating).toFixed(2)}${h.varAiEval.summary ? ` — ${h.varAiEval.summary}` : ""}. Итог: 55% инспектор + 45% протокол.`
-        });
+      if (h.varEvalSource === "ai" && h.varAiEval) {
+        h.varFactors = [
+          {
+            key: "ai_verdict",
+            label: `🤖 Оценка ИИ-инспектора (${h.roleLabel})`,
+            delta: Number(h.varMatchRating || h.varAiEval.rating),
+            isBase: true,
+            reason: h.varAiEval.summary || "Оценка выставлена ИИ-инспектором на основе событий и эпизодов ВАР."
+          },
+          {
+            key: "var_episodes",
+            label: "Видеопроверки и пересмотры",
+            delta: 0,
+            isContext: true,
+            reason: `Эпизодов ВАР: ${h.varEpisodes} · пересмотров: ${h.varOverturns} · подтверждений: ${h.varConfirmations}.`
+          },
+          {
+            key: "var_context",
+            label: "Ошибки и ключевые события",
+            delta: 0,
+            isContext: true,
+            reason: `КК: ${h.rc}, пенальти: ${h.penCount}, зафиксированных ошибок (ref_error): ${h.refErr}.`
+          }
+        ];
+        h.varRatingExplanation = `Оценка ИИ-инспектора (${h.roleLabel}): ${Number(h.varMatchRating).toFixed(2)} из 10.00${h.varAiEval.summary ? ` — ${h.varAiEval.summary}` : ""}.`;
+      } else {
+        const varBaseReason = h.tier === "top"
+          ? `Топовый матч («${h.tierReason}») — предварительная база 7.80 (матч ещё не оценён ИИ).`
+          : h.tier === "weak"
+            ? `Рядовой матч («${h.tierReason}») — предварительная база 7.50 (матч ещё не оценён ИИ).`
+            : `Стандартный матч — предварительная база 7.60 (матч ещё не оценён ИИ).`;
+        const intReason = h.varOverturns > 0 && h.refErr === 0
+          ? `Вмешательства ВАР: ${h.varOverturns} пересмотр(а) из ${h.varEpisodes} пров.`
+          : h.varEpisodes > 0
+            ? `Проверено эпизодов: ${h.varEpisodes}, пересмотров: ${h.varOverturns}.`
+            : `Без затяжных вмешательств ВАР.`;
+        const vErrReason = h.refErr > 0 ? `Зафиксированы ошибки в протоколе (${h.refErr}).` : `Грубых ошибок в протоколе не отмечено.`;
+        h.varFactors = [
+          { key: "base", label: "⚠️ Предварительно (без ИИ)", delta: Number(h.varBaseGrade || 7.6), isBase: true, reason: varBaseReason },
+          { key: "intervention", label: "Эпизоды и пересмотры", delta: Number(h.varInterventionDelta || 0), reason: intReason },
+          { key: "errors", label: "Ошибки протокола", delta: Number(h.varErrorDelta || 0), reason: vErrReason }
+        ];
+        h.varRatingExplanation = `Предварительная оценка до запуска ИИ-инспектора: ${Number(h.varMatchRating).toFixed(2)} (нажмите «Оценить матч через ИИ» для полноценной оценки 2.00–10.00).`;
       }
-      const protoVar = Number(h.varBaseGrade || 7.9) + Number(h.varInterventionDelta || 0) + Number(h.varComplexityDelta || 0) + Number(h.varErrorDelta || 0);
-      h.varRatingExplanation = `Оценка работы ${h.roleLabel} за матч: ${Number(h.varMatchRating).toFixed(2)}${h.varAiEval?.summary ? ` — ${h.varAiEval.summary}` : ` (протокол ${protoVar.toFixed(2)})`}. Идёт в сезонный рейтинг ВАР.`;
     }
     if (h.roleInMatch !== "head") {
       h.ratingFactors = [];
@@ -34549,46 +34798,44 @@ app.get("/api/admin/referee/:id/details", admin, async (req, res) => {
         : `Отработал матч в роли «${h.roleLabel}». В средний рейтинг главного арбитра засчитываются только матчи в поле.`;
       continue;
     }
-    const baseReason = h.tier === "top"
-      ? `Повышенная ответственность топового матча («${h.tierReason}») — базовая оценка 8.05.`
-      : h.tier === "weak"
-        ? `Рядовой матч («${h.tierReason}») — базовая оценка 7.80.`
-        : `Стандартный матч тура — базовая оценка 7.90.`;
-    const ctrlReason = h.controlDelta >= 0.15
-      ? `Отличный темп и контроль (${h.yc} ЖК, ${h.fouls} фолов) — +0.15.`
-      : h.controlDelta > 0
-        ? `Рабочий контактный матч (${h.yc} ЖК, ${h.fouls} фолов) — +0.05.`
-        : `Много карточек или потеря ритма (${h.yc} ЖК, ${h.fouls} фолов) — ${h.controlDelta.toFixed(2)}.`;
-    const keyReason = h.keyDecisionBonus > 0
-      ? `Сложные ключевые решения (${h.rc ? `${h.rc} КК` : ""}${h.rc && h.penCount ? ", " : ""}${h.penCount ? `${h.penCount} пен.` : ""}) приняты уверенно и без ошибок — +${h.keyDecisionBonus.toFixed(2)}.`
-      : (h.rc > 0 || h.penCount > 0)
-        ? `Были ключевые решения (${h.rc} КК, ${h.penCount} пен.), но с замечаниями по протоколу/VAR — +0.00.`
-        : `Решающих эпизодов (КК/пенальти) без ошибок в матче не было — +0.00.`;
-    const varReason = h.varOverturns > 0
-      ? `VAR поправлял решения арбитра в поле (${h.varOverturns} пересмотр(а)) — ${h.varDelta.toFixed(2)}.`
-      : h.varChecks > 0 && h.refErr === 0
-        ? `Проверок VAR: ${h.varChecks}, все решения арбитра в поле подтверждены — +0.05.`
-        : `Вмешательств VAR не потребовалось — +0.00.`;
-    const errReason = h.errorDelta < 0
-      ? `Ошибки в протоколе (${h.refErr}) — ${h.errorDelta.toFixed(2)}.`
-      : `Грубых ошибок в протоколе не зафиксировано — 0.00.`;
-
-    h.ratingFactors = [
-      { key: "base", label: "База по статусу матча", delta: Number(h.baseGrade || 7.9), isBase: true, reason: baseReason },
-      { key: "control", label: "Управление игрой и темп", delta: Number(h.controlDelta || 0), reason: ctrlReason },
-      { key: "key", label: "Ключевые решения (КК/пенальти)", delta: Number(h.keyDecisionBonus || 0), reason: keyReason },
-      { key: "var", label: "Взаимодействие с VAR", delta: Number(h.varDelta || 0), reason: varReason },
-      { key: "errors", label: "Ошибки арбитра", delta: Number(h.errorDelta || 0), reason: errReason }
-    ];
-    if (h.aiEval) {
-      h.ratingFactors.push({
-        key: "ai",
-        label: "Коррекция ИИ-инспектора",
-        delta: Number(h.aiAdjustment || 0),
-        reason: `Оценка инспектора матча: ${Number(h.aiEval.rating).toFixed(2)}${h.aiEval.summary ? ` — ${h.aiEval.summary}` : ""}. Итог: 55% инспектор + 45% протокол.`
-      });
+    if (h.evalSource === "ai" && h.aiEval) {
+      h.ratingFactors = [
+        {
+          key: "ai_verdict",
+          label: "🤖 Оценка ИИ-инспектора (2–10)",
+          delta: Number(h.matchRating || h.aiEval.rating),
+          isBase: true,
+          reason: h.aiEval.summary || "Оценка выставлена ИИ-инспектором на основе хода игры и решений судьи."
+        },
+        {
+          key: "discipline",
+          label: "Фолы и карточки",
+          delta: 0,
+          isContext: true,
+          reason: `Фолов: ${h.fouls} · ЖК: ${h.yc} · КК: ${h.rc} · Пенальти: ${h.penCount}.`
+        },
+        {
+          key: "var_err",
+          label: "VAR и ошибки протокола",
+          delta: 0,
+          isContext: true,
+          reason: `Проверок VAR: ${h.varChecks} (пересмотров: ${h.varOverturns}) · Ошибок в протоколе (ref_error): ${h.refErr}.`
+        }
+      ];
+      h.ratingExplanation = `Оценка ИИ-инспектора за матч: ${Number(h.matchRating).toFixed(2)} из 10.00${h.aiEval.summary ? ` — ${h.aiEval.summary}` : ""}. Все оценки ИИ суммируются в сезонный рейтинг арбитра.`;
+    } else {
+      const baseReason = h.tier === "top"
+        ? `Топовый матч («${h.tierReason}») — предварительная база 7.80 (матч ещё не оценён ИИ).`
+        : h.tier === "weak"
+          ? `Рядовой матч («${h.tierReason}») — предварительная база 7.40 (матч ещё не оценён ИИ).`
+          : `Стандартный матч — предварительная база 7.60 (матч ещё не оценён ИИ).`;
+      h.ratingFactors = [
+        { key: "base", label: "⚠️ Предварительно (без ИИ)", delta: Number(h.baseGrade || 7.6), isBase: true, reason: baseReason },
+        { key: "control", label: "Карточки и фолы", delta: Number(h.controlDelta || 0), reason: `${h.yc} ЖК, ${h.fouls} фолов, ${h.rc} КК, ${h.penCount} пен.` },
+        { key: "var", label: "VAR и ошибки", delta: Number((h.varDelta || 0) + (h.errorDelta || 0)), reason: `VAR пересмотров: ${h.varOverturns}, ошибок (ref_error): ${h.refErr}.` }
+      ];
+      h.ratingExplanation = `Предварительная оценка без ИИ: ${Number(h.matchRating).toFixed(2)}. Нажмите «Оценить матч (ИИ)» для выставления оценки нейросетью по шкале 2.00–10.00.`;
     }
-    h.ratingExplanation = `Оценка за матч: ${Number(h.matchRating).toFixed(2)}${h.aiEval?.summary ? ` — ${h.aiEval.summary}` : ` (протокол ${Number(h.baseGrade + h.controlDelta + h.keyDecisionBonus + h.varDelta + h.errorDelta).toFixed(2)})`}. Все матчи суммируются в средний рейтинг арбитра за сезон.`;
   }
 
   const aggTier = (tierKey) => {
@@ -34671,6 +34918,7 @@ app.get("/api/admin/referee/:id/details", admin, async (req, res) => {
       worstRating: worstMatchRating,
       seedRating: getRefereeSeedRating(r),
       headMatches: headDone.length,
+      aiEvaluatedMatches: headDone.filter((h) => h.evalSource === "ai").length,
       varMatches: (r.varMatches || 0),
       reserveMatches: (r.reserveMatches || 0),
       recordedMatches: headDone.length,
@@ -34683,12 +34931,11 @@ app.get("/api/admin/referee/:id/details", admin, async (req, res) => {
         errPerMatch: headDone.length ? +(headDone.reduce((s, x) => s + (x.refErr || 0), 0) / headDone.length).toFixed(2) : 0
       },
       formulaRules: [
-        "Сезонный рейтинг арбитра = среднее арифметическое его оценок за все проведённые матчи в роли главного судьи (пока матчей 0 — рейтинг 0.00).",
-        "Каждый матч оценивается отдельно в диапазоне 5.00–9.50: база (7.80 рядовой / 7.90 обычный / 8.05 топовый) + управление игрой + ключевые решения + VAR − ошибки, в сочетании с оценкой ИИ-инспектора матча (55% ИИ + 45% протокол).",
-        "Заслуженные красные карточки и точные пенальти НЕ штрафуются — наоборот, точные ключевые решения без ошибок и пересмотров VAR дают +0.15.",
-        "Пересмотр решения через VAR снижает оценку (−0.25 за пересмотр), подтверждение VAR без ошибок даёт +0.05.",
-        "Зафиксированная судейская ошибка (ref_error) снижает оценку матча на 0.85 балла.",
-        "Матчи в роли VAR, AVAR и резервного судьи учитываются отдельно в статистике бригад и не размывают оценку работы главным арбитром в поле."
+        "Оценку арбитру за каждый матч ставит ИИ-инспектор (без жёсткой математической формулы) по шкале от 2.00 до 10.00.",
+        "9.00–10.00 — блестящее, эталонное судейство сложного матча; 7.50–8.99 — уверенная работа; 6.00–7.49 — средняя игра с мелкими помарками; 2.00–5.99 — серьёзные или грубые ошибки и потеря контроля.",
+        "ИИ анализирует весь контекст матча: статус игры, контроль темпа и фолов, верность ключевых решений (КК, пенальти), взаимодействие с ВАР и допущенные ошибки.",
+        "Сезонный рейтинг арбитра = среднее арифметическое оценок ИИ за все проведённые матчи в роли главного судьи.",
+        "Матчи в роли VAR, AVAR и резервного судьи учитываются отдельно и не смешиваются с рейтингом главного арбитра в поле."
       ]
     },
     varRatingBreakdown: {
@@ -34697,6 +34944,7 @@ app.get("/api/admin/referee/:id/details", admin, async (req, res) => {
       bestVarRating: bestVarMatchRating,
       worstVarRating: worstVarMatchRating,
       varMatches: varDone.length,
+      aiEvaluatedVarMatches: varDone.filter((h) => h.varEvalSource === "ai").length,
       varOnlyMatches: varOnlyDone.length,
       avarMatches: avarOnlyDone.length,
       totalVarEpisodes,
@@ -34709,11 +34957,10 @@ app.get("/api/admin/referee/:id/details", admin, async (req, res) => {
         errPerMatch: varDone.length ? +(totalVarErrors / varDone.length).toFixed(2) : 0
       },
       formulaRules: [
-        "Сезонный рейтинг ВАР = среднее арифметическое оценок арбитра за все проведённые матчи в видеокомнате (в роли VAR и AVAR; пока матчей 0 — рейтинг 0.00).",
-        "Каждый матч ВАР оценивается отдельно в диапазоне 5.00–9.50: база (7.80 рядовой / 7.90 обычный / 8.00 топовый) + точность вмешательств + сложность эпизодов − пропущенные ошибки, в сочетании с оценкой ИИ-инспектора ВАР (если есть: 55% ИИ + 45% протокол).",
-        "В отличие от главного арбитра в поле, точный пересмотр и исправление ошибки (отмена неверного гола, пенальти или карточки) повышают рейтинг ВАР (+0.20..+0.40).",
-        "Чёткие «тихие» проверки голов, КК и пенальти без лишних задержек дают +0.05..+0.10; 4+ затяжных видеопаузы снижают темп (−0.10).",
-        "Пропущенная судейская ошибка (ref_error) при включённом VAR снижает оценку видеокомнаты (−0.65 за ошибку для VAR и с коэффициентом 0.80 для ассистента AVAR)."
+        "Оценку видеокомнате (VAR и AVAR) за каждый матч ставит ИИ-инспектор по шкале от 2.00 до 10.00.",
+        "9.00–10.00 — идеальные спасительные пересмотры в ключевых эпизодах; 7.50–8.99 — чёткая и быстрая работа без просчётов; 2.00–5.99 — пропущенные явные ошибки при работающем ВАР.",
+        "ИИ выставляет оценки отдельно главному VAR и ассистенту AVAR с учётом сложности эпизодов, пересмотров и отсутствия лишних пауз.",
+        "Сезонный рейтинг ВАР = среднее арифметическое оценок ИИ за все матчи в видеокомнате (VAR / AVAR)."
       ]
     },
     tierComparison: {
@@ -34743,13 +34990,15 @@ app.post("/api/admin/referee", admin, (req, res) => {
       bio: bio !== undefined ? bio : r.bio
     });
     if (ratingEdited && numRating !== null && !(r.matches > 0)) {
-      r.rating = numRating;
-      if (numRating > 0) r.manualRating = true;
+      const clampedR = numRating > 0 ? (clampJudgeScore2to10(numRating) ?? 0) : 0;
+      r.rating = clampedR;
+      if (clampedR > 0) r.manualRating = true;
       else delete r.manualRating;
     }
     if (varRatingEdited && numVarRating !== null && !(r.varMatches > 0)) {
-      r.varRating = numVarRating;
-      if (numVarRating > 0) r.manualVarRating = true;
+      const clampedVr = numVarRating > 0 ? (clampJudgeScore2to10(numVarRating) ?? 0) : 0;
+      r.varRating = clampedVr;
+      if (clampedVr > 0) r.manualVarRating = true;
       else delete r.manualVarRating;
     }
     delete r.style;
@@ -34759,8 +35008,10 @@ app.post("/api/admin/referee", admin, (req, res) => {
     save();
     return res.json({ ok: 1, referee: r });
   } else {
-    const initR = rating !== undefined && rating !== "" && Number.isFinite(Number(rating)) ? Number(rating) : 0;
-    const initVr = varRating !== undefined && varRating !== "" && Number.isFinite(Number(varRating)) ? Number(varRating) : 0;
+    const rawInitR = rating !== undefined && rating !== "" && Number.isFinite(Number(rating)) ? Number(rating) : 0;
+    const rawInitVr = varRating !== undefined && varRating !== "" && Number.isFinite(Number(varRating)) ? Number(varRating) : 0;
+    const initR = rawInitR > 0 ? (clampJudgeScore2to10(rawInitR) ?? 0) : 0;
+    const initVr = rawInitVr > 0 ? (clampJudgeScore2to10(rawInitVr) ?? 0) : 0;
     const newRef: any = {
       id: "ref_" + uid(),
       name,
