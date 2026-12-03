@@ -4918,7 +4918,7 @@ ${f.pen && Array.isArray(f.pen.kicks) && f.pen.kicks.length ? `
     </div>`).join('')}
   </div>
 </div>` : ''}
-${motm && motmPlayer ? `
+${!f.tech && motm && motmPlayer ? `
 <div class="motm-hero">
   <div class="row sp" style="gap:10px">
     <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
@@ -4931,7 +4931,7 @@ ${motm && motmPlayer ? `
   </div>
   <div style="margin-top:8px;font-size:13.5px;color:var(--ink)">${e(motm.headline || motm.interview?.headline || '')}</div>
 </div>` : ''}
-<div class="tabs" id="mt">${[['live', 'Трансляция'], ['stats', 'Статистика'], ['lineups', 'Составы'], ['h2h', 'Последние встречи'], ...((M.interviews || motm || f.status === 'live' || f.status === 'done') ? [['interview', '🎙️ Интервью и MOTM']] : []), ...(S.me?.role === 'admin' ? [['admin', 'Админ']] : [])].map(([k, t]) => `<button data-k="${k}" class="${k === mtab ? 'on' : ''}">${t}</button>`).join('')}</div>
+<div class="tabs" id="mt">${[['live', 'Трансляция'], ['stats', 'Статистика'], ['lineups', 'Составы'], ['h2h', 'Последние встречи'], ...(!f.tech && (M.interviews || motm || f.status === 'live' || f.status === 'done') ? [['interview', '🎙️ Интервью и MOTM']] : []), ...(S.me?.role === 'admin' ? [['admin', 'Админ']] : [])].map(([k, t]) => `<button data-k="${k}" class="${k === mtab ? 'on' : ''}">${t}</button>`).join('')}</div>
 <div id="mbody"></div>`;
 
   const bBack = app.querySelector('#btn-back');
@@ -5091,6 +5091,10 @@ function paintMatch() {
       </div>`;
     }).join('') + '</div>';
   } else if (mtab === 'stats') {
+    if (f.tech) {
+      b.innerHTML = `<div class="panel" style="background:#fef2f2;border:1px solid #fecaca;color:#991b1b;padding:14px 16px"><b>🚫 Техническое поражение (${f.hg}:${f.ag})</b><div style="margin-top:6px;font-size:13.5px">${f.note ? e(f.note) : 'Матч не состоялся на поле, статистика игроков и команд не начислялась.'}</div></div>`;
+      return;
+    }
     const s = M.stats;
     if (!s || !s.teams) { b.innerHTML = '<div class="empty panel">Статистика появится после начала матча.</div>'; return; }
     const H = s.teams.home, A = s.teams.away;
@@ -5374,6 +5378,10 @@ function paintMatch() {
     const closeDet = b.querySelector('#mstats_close_det');
     if (closeDet) closeDet.onclick = () => { mStatsSelPid = null; paintMatch(); };
   } else if (mtab === 'interview') {
+    if (f.tech) {
+      b.innerHTML = `<div class="panel" style="background:#fef2f2;border:1px solid #fecaca;color:#991b1b;padding:14px 16px"><b>🚫 Техническое поражение — интервью не проводились</b><div style="margin-top:6px;font-size:13.5px">${f.note ? e(f.note) : 'Матч на поле не состоялся, поэтому послематчевые интервью и награда MOTM отсутствуют.'}</div></div>`;
+      return;
+    }
     const motm = M.motm;
     const iv = M.interviews || null;
     if (!motm && !iv) {
@@ -5639,6 +5647,7 @@ function paintMatch() {
     }
   } else if (mtab === 'lineups') {
     const L = M.lineups;
+    if (f.tech && !L) { b.innerHTML = `<div class="panel" style="background:#fef2f2;border:1px solid #fecaca;color:#991b1b;padding:14px 16px"><b>🚫 Техническое поражение (${f.hg}:${f.ag})</b><div style="margin-top:6px;font-size:13.5px">${f.note ? e(f.note) : 'Матч не состоялся на поле.'}</div></div>`; return; }
     if (!L) { b.innerHTML = '<div class="empty panel">Составы откроются перед началом матча.</div>'; return; }
     b.innerHTML = '<div class="grid g2">' + ['home', 'away'].map(s => {
       const sideLineup = L[s] || { starters: [], bench: [], name: s === 'home' ? f.homeName : f.awayName, formation: '4-3-3' };

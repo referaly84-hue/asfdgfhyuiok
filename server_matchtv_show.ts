@@ -926,6 +926,10 @@ export function createMatchTvController(ctx: MatchTvShowContext) {
     }
     const hg = Number(fx.hg);
     const ag = Number(fx.ag);
+    if (fx.tech) {
+      const sc = Number.isFinite(hg) && Number.isFinite(ag) ? `ТП (${hg}:${ag})` : "ТП";
+      return { status: "void", pointsEarned: 0, resultScore: sc };
+    }
     if (!Number.isFinite(hg) || !Number.isFinite(ag)) return null;
     const score = `${hg}:${ag}${fx.pen ? ` (пен. ${fx.pen.hg}:${fx.pen.ag})` : ""}`;
     const realOutcome: "1" | "X" | "2" = hg > ag ? "1" : ag > hg ? "2" : "X";
@@ -994,6 +998,8 @@ export function createMatchTvController(ctx: MatchTvShowContext) {
   }
 
   function extractMatchMoments(f: any, m: any): {
+    isTechDefeat: boolean;
+    techNote: string;
     keyMoments: string[];
     timelineMoments: string[];
     scorers: string[];
@@ -1038,6 +1044,63 @@ export function createMatchTvController(ctx: MatchTvShowContext) {
     refereeSummary: string;
     weather: string;
   } {
+    const isTechDefeat = !!f?.tech;
+    const techNote = isTechDefeat
+      ? String(f?.note || "Техническое поражение (матч на поле не состоялся)").replace(/\s+/g, " ").trim()
+      : "";
+    if (isTechDefeat) {
+      const thg = Number(f?.hg || 0);
+      const tag = Number(f?.ag || 0);
+      const tpMsg = `Техническое поражение (${thg}:${tag})${techNote ? `: ${techNote}` : " — матч на поле не состоялся"}`;
+      return {
+        isTechDefeat: true,
+        techNote,
+        keyMoments: [tpMsg],
+        timelineMoments: [],
+        scorers: [],
+        cards: [],
+        varEpisodes: [],
+        substitutions: [],
+        savesCount: 0,
+        turningPoint: tpMsg,
+        halftimeScore: "",
+        penScore: "",
+        statsSummary: "",
+        tacticsHome: "",
+        tacticsAway: "",
+        coachHome: String(ctx.getCoachForTeam(f.home)?.name || "").trim(),
+        coachAway: String(ctx.getCoachForTeam(f.away)?.name || "").trim(),
+        homeKeyPlayers: [],
+        awayKeyPlayers: [],
+        preCoachHome: "",
+        preCoachAway: "",
+        preQuoteHome: "",
+        preQuoteAway: "",
+        htPlayerHome: "",
+        htPlayerAway: "",
+        halftimeQuoteHome: "",
+        halftimeQuoteAway: "",
+        postCoachHome: "",
+        postCoachAway: "",
+        postQuoteHome: "",
+        postQuoteAway: "",
+        motm: "",
+        motmRating: null,
+        motmMood: "",
+        motmQuote: "",
+        topPerformers: [],
+        lowPerformers: [],
+        halftimeAdjustments: "",
+        chosenScenario: "",
+        coachNote: "",
+        refereeName: "",
+        varReferee: "",
+        refereeRating: null,
+        refereeSummary: "",
+        weather: "",
+      };
+    }
+
     const events: any[] = Array.isArray(m?.events) ? m.events : [];
     const homeName = ctx.tn(f.home);
     const awayName = ctx.tn(f.away);
@@ -1323,6 +1386,8 @@ export function createMatchTvController(ctx: MatchTvShowContext) {
     const refereeSummary = String(rawRefEval?.summary || "").trim().slice(0, 220);
 
     return {
+      isTechDefeat: false,
+      techNote: "",
       keyMoments: keyMoments.slice(0, 10),
       timelineMoments: timelineMoments.slice(0, 16),
       scorers: scorers.slice(0, 8),
@@ -2627,6 +2692,14 @@ export function createMatchTvController(ctx: MatchTvShowContext) {
         }
         settledPrev.slice(0, 3).forEach((sp, idx) => {
           const spProf = [shnyak, shirok, pisar][idx % 3];
+          if (sp.status === "void") {
+            push(
+              spProf,
+              `К слову, о прошлых прогнозах: встреча «${sp.matchTitle}» не состоялась на поле (${sp.resultScore}), поэтому прогноз ${sp.expertName} аннулирован.`,
+              "Проверка прошлых прогнозов"
+            );
+            return;
+          }
           push(
             spProf,
             `К слову, о прошлых прогнозах: на «${sp.matchTitle}» ${sp.expertName} ставил ${sp.predictedScore}, а сыграли ${sp.resultScore} (${sp.status === "exact" ? "точное попадание!" : sp.status === "outcome" ? "угаданный исход" : "сценарий ушёл в сторону"}).`,
@@ -2741,9 +2814,10 @@ export function createMatchTvController(ctx: MatchTvShowContext) {
     }
 
     if (actIndex === 0) {
-      const firstMatch = doneAll[0];
-      const derbyMatch = doneAll.find((m) => m.derby) || firstMatch;
-      const highScoreMatch = [...doneAll].sort((a, b) => (b.hg + b.ag) - (a.hg + a.ag))[0] || firstMatch;
+      const playedAll = doneAll.filter((m) => !m.isTechDefeat);
+      const firstMatch = playedAll[0] || doneAll[0];
+      const derbyMatch = playedAll.find((m) => m.derby) || playedAll[0];
+      const highScoreMatch = [...playedAll].sort((a, b) => (b.hg + b.ag) - (a.hg + a.ag))[0];
       const greetingLine = slotMeta.isNight
         ? "Доброй ночи, дорогие друзья и все, кто не спит вместе с российским футболом!"
         : slotMeta.showBrand === "Вечерний разбор"
@@ -2784,6 +2858,9 @@ export function createMatchTvController(ctx: MatchTvShowContext) {
       );
       const scoreLineSummary = doneAll.length
         ? doneAll.map((m) => {
+            if (m.isTechDefeat) {
+              return `«${m.homeName}» — «${m.awayName}» (ТП ${m.hg}:${m.ag}, без игры)`;
+            }
             const topNote = m.scorers.length
               ? ` [забили: ${m.scorers.slice(0, 2).map((s: string) => s.replace(/\s*\(.*?\)/g, "")).join(", ")}]`
               : m.motm
@@ -2869,6 +2946,12 @@ export function createMatchTvController(ctx: MatchTvShowContext) {
               `В паре «${sp.matchTitle}» ${sp.expertName} ставил на ${sp.predictedScore}, а сыграли ${sp.resultScore} — точный счёт ушёл, но сам исход и логику матча поймал верно.`,
               "Прошлые прогнозы"
             );
+          } else if (sp.status === "void") {
+            push(
+              speaker,
+              `Отдельно по паре «${sp.matchTitle}»: ${sp.expertName} прогнозировал ${sp.predictedScore}, но встреча завершилась без игры (${sp.resultScore}) — поэтому прогноз аннулирован и в зачёт не идёт.`,
+              "Прошлые прогнозы"
+            );
           } else {
             push(
               speaker,
@@ -2950,6 +3033,38 @@ export function createMatchTvController(ctx: MatchTvShowContext) {
         const winner = dm.hg > dm.ag ? dm.homeName : dm.ag > dm.hg ? dm.awayName : "";
         const loser = dm.hg > dm.ag ? dm.awayName : dm.ag > dm.hg ? dm.homeName : "";
         const isDraw = dm.hg === dm.ag;
+        if (dm.isTechDefeat) {
+          push(
+            sLead,
+            `По паре «${dm.homeName}» — «${dm.awayName}» разбирать на поле, увы, нечего: зафиксировано техническое поражение (${dm.hg}:${dm.ag}).${dm.techNote ? ` Причина в протоколе: ${dm.techNote}.` : " Встреча фактически не состоялась."}`,
+            pairTag,
+            { focusComp: dm.comp, focusFixtureId: dm.id }
+          );
+          push(
+            sCrit,
+            winner
+              ? `Ни о какой тактике, браке или качестве игры тут речи идти не может — «${winner}» получает три очка без выхода команд на поле, а для «${loser}» это болезненный дисциплинарный и турнирный удар.`
+              : `Обе стороны остались без реальной игровой практики на поле — сухая запись в протоколе (${dm.hg}:${dm.ag}) влияет только на таблицу, но не даёт пищи для футбольного разбора.`,
+            pairTag,
+            { focusFixtureId: dm.id }
+          );
+          if (nextDm && !nextDm.isTechDefeat) {
+            push(
+              sEnd,
+              `Зато в следующей встрече — «${nextDm.homeName}» — «${nextDm.awayName}» — футбол на поле всё-таки состоялся, и там уже есть что разобрать по существу.`,
+              pairTag,
+              { focusFixtureId: nextDm.id }
+            );
+          } else if (!nextDm) {
+            push(
+              cherd,
+              `Вот такой получился разбор по всем событиям ${roundTitle}. Самое время подключать Сергея Лапочкина и смотреть на судейские решения в тех матчах, которые состоялись на поле!`,
+              "Переход к судейству",
+              { focusFixtureId: dm.id }
+            );
+          }
+          return;
+        }
         const matchStartCount = out.length;
 
         // 1. ЭТАП 1: ВПЕЧАТЛЕНИЯ О МАТЧЕ (4–5 реплик)
@@ -3113,12 +3228,21 @@ export function createMatchTvController(ctx: MatchTvShowContext) {
         }
 
         if (nextDm) {
-          push(
-            sEnd,
-            `И вот интересная параллель: ровно та же проблема с контролем темпа после перерыва, что мы только что видели у «${dm.homeName}» и «${dm.awayName}», в полный рост всплыла в игре «${nextDm.homeName}» — «${nextDm.awayName}» — только там сюжет закрутился ещё круче.`,
-            pairTag,
-            { focusFixtureId: nextDm.id }
-          );
+          if (nextDm.isTechDefeat) {
+            push(
+              sEnd,
+              `Что же касается пары «${nextDm.homeName}» — «${nextDm.awayName}», то там, в отличие от этого живого матча, игры на поле вообще не было — переходим к протоколу технического поражения.`,
+              pairTag,
+              { focusFixtureId: nextDm.id }
+            );
+          } else {
+            push(
+              sEnd,
+              `И вот интересная параллель: ровно та же проблема с контролем темпа после перерыва, что мы только что видели у «${dm.homeName}» и «${dm.awayName}», в полный рост всплыла в игре «${nextDm.homeName}» — «${nextDm.awayName}» — только там сюжет закрутился ещё круче.`,
+              pairTag,
+              { focusFixtureId: nextDm.id }
+            );
+          }
         } else {
           push(
             cherd,
@@ -3133,8 +3257,22 @@ export function createMatchTvController(ctx: MatchTvShowContext) {
     }
 
     if (actIndex === 2) {
-      const refMatches = doneAll.filter((m) => m.varEpisodes.length || m.cards.length || m.refereeName);
-      const sample = (refMatches.length ? refMatches : doneAll).slice(0, 6);
+      const playedOnly = doneAll.filter((m) => !m.isTechDefeat);
+      if (!playedOnly.length) {
+        push(
+          cherd,
+          `Сергей, в ${roundTitle} встречи завершились техническими поражениями без выхода команд на поле, поэтому работы у арбитров в поле и комнаты VAR в этом отрезке не было.`,
+          "Судейство в туре"
+        );
+        push(
+          refereeExpert,
+          `Да, Георгий, по регламенту при технических поражениях судейские бригады не работают на поле, а оценки главным арбитрам и VAR за такие матчи не выставляются.`,
+          "Судейский регламент"
+        );
+        return out;
+      }
+      const refMatches = playedOnly.filter((m) => m.varEpisodes.length || m.cards.length || m.refereeName);
+      const sample = (refMatches.length ? refMatches : playedOnly).slice(0, 6);
       const firstM = sample[0];
 
       push(
@@ -3216,8 +3354,22 @@ export function createMatchTvController(ctx: MatchTvShowContext) {
 
     if (actIndex === 3) {
       // Строго компактный блок на 50–70 слов: разбор интервью тренеров и футболистов ДО, ВО ВРЕМЯ (перерыв) и ПОСЛЕ матчей
-      const m0 = doneAll[0];
-      const m1 = doneAll[1] || doneAll[0];
+      const playedForIv = doneAll.filter((m) => !m.isTechDefeat);
+      if (!playedForIv.length) {
+        push(
+          shnyak,
+          `По итогам ${roundTitle} флеш-интервью тренеров и игроков с поля не проводились — встречи завершились техническими поражениями без игры.`,
+          "Интервью: не проводились"
+        );
+        push(
+          pisar,
+          `Поскольку команды не выходили на поле, обсуждать настрой в перерыве и слова после финального свистка не по чему.`,
+          "Интервью: не проводились"
+        );
+        return enforceWordRangeOnLines(out, 70);
+      }
+      const m0 = playedForIv[0];
+      const m1 = playedForIv[1] || playedForIv[0];
       const cleanName = (nm?: string) => String(nm || "").replace(/\s*\(.*?\)/g, "").trim();
       const cHome = m0?.preCoachHome || m0?.coachHome || (m0 ? `штаб «${m0.homeName}»` : "тренеры команд");
       const cAway = m1?.postCoachAway || m1?.coachAway || (m1 ? `наставник «${m1.awayName}»` : "тренеры соперников");
@@ -3794,10 +3946,11 @@ export function createMatchTvController(ctx: MatchTvShowContext) {
       compLabel: m.compLabel,
       round: m.round,
       pair: `${m.homeName} — ${m.awayName}`,
-      score: `${m.hg}:${m.ag}`,
+      score: m.isTechDefeat ? `ТП ${m.hg}:${m.ag}` : `${m.hg}:${m.ag}`,
+      isTechDefeat: !!m.isTechDefeat,
       keyMoments: m.keyMoments.slice(0, 6),
       turningPoint: m.turningPoint,
-      motm: m.motm ? `${m.motm}${m.motmRating ? ` (${m.motmRating})` : ""}` : undefined,
+      motm: !m.isTechDefeat && m.motm ? `${m.motm}${m.motmRating ? ` (${m.motmRating})` : ""}` : undefined,
     }));
 
     return {
@@ -4093,6 +4246,18 @@ export function createMatchTvController(ctx: MatchTvShowContext) {
   }
 
   function serializeDoneMatchForPrompt(m: any) {
+    if (m.isTechDefeat) {
+      return {
+        fixtureId: m.id,
+        pair: `${m.homeName} — ${m.awayName}`,
+        finalScore: `ТП ${m.hg}:${m.ag}`,
+        isTechDefeat: true,
+        techNote: m.techNote || "Техническое поражение — матч на поле не состоялся",
+        comp: m.compLabel,
+        round: m.round,
+        noPitchPlayWarning: "ИГРЫ НА ПОЛЕ НЕ БЫЛО! Категорически запрещено выдумывать голы, тактику, интервью, MOTM или говорить, что проигравшая команда хорошо играла/не повезло.",
+      };
+    }
     return {
       fixtureId: m.id,
       pair: `${m.homeName} — ${m.awayName}`,
@@ -4225,18 +4390,36 @@ export function createMatchTvController(ctx: MatchTvShowContext) {
             focusedCompLabel: snap.focusedCompLabel,
             tournamentFocusDirective: snap.focusDirective,
             playedMatchesInTourCount: snap.doneMatches.length,
-            roundMatchResults: snap.doneMatches.map((m) => ({
-              fixtureId: m.id,
-              pair: `${m.homeName} — ${m.awayName}`,
-              score: `${m.hg}:${m.ag}${m.penScore ? ` (пен. ${m.penScore})` : ""}`,
-              comp: m.compLabel,
-              derby: !!m.derby,
-              coaches: [m.coachHome, m.coachAway].filter(Boolean),
-              scorers: m.scorers.slice(0, 4),
-              topPerformers: m.topPerformers.slice(0, 2),
-              homeKeyPlayers: m.homeKeyPlayers.slice(0, 2),
-              awayKeyPlayers: m.awayKeyPlayers.slice(0, 2),
-            })),
+            roundMatchResults: snap.doneMatches.map((m) =>
+              m.isTechDefeat
+                ? {
+                    fixtureId: m.id,
+                    pair: `${m.homeName} — ${m.awayName}`,
+                    score: `ТП ${m.hg}:${m.ag}`,
+                    isTechDefeat: true,
+                    techNote: m.techNote || "Техническое поражение (матч не состоялся)",
+                    comp: m.compLabel,
+                    derby: !!m.derby,
+                    coaches: [],
+                    scorers: [],
+                    topPerformers: [],
+                    homeKeyPlayers: [],
+                    awayKeyPlayers: [],
+                  }
+                : {
+                    fixtureId: m.id,
+                    pair: `${m.homeName} — ${m.awayName}`,
+                    score: `${m.hg}:${m.ag}${m.penScore ? ` (пен. ${m.penScore})` : ""}`,
+                    isTechDefeat: false,
+                    comp: m.compLabel,
+                    derby: !!m.derby,
+                    coaches: [m.coachHome, m.coachAway].filter(Boolean),
+                    scorers: m.scorers.slice(0, 4),
+                    topPerformers: m.topPerformers.slice(0, 2),
+                    homeKeyPlayers: m.homeKeyPlayers.slice(0, 2),
+                    awayKeyPlayers: m.awayKeyPlayers.slice(0, 2),
+                  }
+            ),
             ...(isCupFocus
               ? { cupGroupsOverview: scen.cupGroups.map((g: any) => g.summaryLine), rplLeaderBrief: snap.rplStandingsBrief.slice(0, 3) }
               : { rplStandingsOverview: snap.rplStandingsBrief.slice(0, 8), rplBottomOverview: snap.rplStandingsBrief.slice(-4) }),
@@ -4291,21 +4474,27 @@ export function createMatchTvController(ctx: MatchTvShowContext) {
             focusedComp: fComp,
             refereeExpertId: refereeExpert.id,
             refereeExpertName: refereeExpert.name,
-            officiatingCases: snap.doneMatches.map((m) => ({
-              fixtureId: m.id,
-              pair: `${m.homeName} — ${m.awayName}`,
-              score: `${m.hg}:${m.ag}`,
-              refereeName: m.refereeName || "главный арбитр встречи",
-              varReferee: m.varReferee || "",
-              refereeRating: m.refereeRating,
-              refereeSummary: m.refereeSummary,
-              cards: m.cards,
-              varEpisodes: m.varEpisodes,
-              turningPoint: m.turningPoint,
-              involvedPlayers: [...m.homeKeyPlayers.slice(0, 2), ...m.awayKeyPlayers.slice(0, 2)],
-            })),
+            officiatingCases: snap.doneMatches
+              .filter((m) => !m.isTechDefeat)
+              .map((m) => ({
+                fixtureId: m.id,
+                pair: `${m.homeName} — ${m.awayName}`,
+                score: `${m.hg}:${m.ag}`,
+                refereeName: m.refereeName || "главный арбитр встречи",
+                varReferee: m.varReferee || "",
+                refereeRating: m.refereeRating,
+                refereeSummary: m.refereeSummary,
+                cards: m.cards,
+                varEpisodes: m.varEpisodes,
+                turningPoint: m.turningPoint,
+                involvedPlayers: [...m.homeKeyPlayers.slice(0, 2), ...m.awayKeyPlayers.slice(0, 2)],
+              })),
+            technicalDefeatsExcludedNote: snap.doneMatches.some((m) => m.isTechDefeat)
+              ? "Матчи с техническим поражением исключены — судейство по ним не оценивается и не разбирается."
+              : undefined,
           };
     } else if (actIndex === 3) {
+      const playedForIvSpec = snap.doneMatches.filter((m) => !m.isTechDefeat);
       contextObj = slotMeta.isForecastOnly
         ? {
             upcomingTour: snap.upcomingRoundTitle,
@@ -4319,7 +4508,10 @@ export function createMatchTvController(ctx: MatchTvShowContext) {
           }
         : {
             focusedTour: roundTitle,
-            matchInterviewsDigest: snap.doneMatches.slice(0, 5).map((m) => ({
+            noPlayedInterviewsNotice: !playedForIvSpec.length
+              ? "В этом туре все матчи завершились техническими поражениями без игры — интервью не проводились."
+              : undefined,
+            matchInterviewsDigest: playedForIvSpec.slice(0, 5).map((m) => ({
               fixtureId: m.id,
               pair: `${m.homeName} — ${m.awayName}`,
               finalScore: `${m.hg}:${m.ag}`,
@@ -4463,14 +4655,14 @@ ${act4TournamentInstruction}
           ? `Сгенерируй от ${minL} до ${maxL} уникальных реплик (${snap.focusDirective}). ОБЯЗАТЕЛЬНАЯ ПОСЛЕДОВАТЕЛЬНОСТЬ ОТКРЫТИЯ ПРОГРАММЫ «${slotMeta.showBrand}» (без единого повтора мыслей или фраз!):
 (1) ПРИВЕТСТВИЕ И МЕСТО ДЕЙСТВИЯ: ${experts[0]?.name || "Георгий Черданцев"} (speakerId: "${experts[0]?.id || "cherdantsev"}") тепло приветствует зрителей (${slotMeta.isNight ? "прямой ночной эфир" : "живой эфир"}) и рассказывает, где все находятся (футбольная студия канала «ТВ», программа «${slotMeta.showBrand}»);
 (2) ПРЕДСТАВЛЕНИЕ ВСЕХ УЧАСТНИКОВ: далее ведущий называет себя и поимённо представляет КАЖДОГО участника из participantsToIntroduce (${allParticipantNames}) — включая судейского эксперта ${refereeExpert.name}, который подключится позже, — а каждый эксперт за столом (${panelNames}) отвечает короткой живой репликой в своём характере (topicTag «Приветствие и студия» / «Представление участников»);
-(3) КОРОТКИЙ ОБЗОР ТУРА И ТАБЛИЦЫ ПЕРЕД ДИСКУССИЕЙ (ОБЯЗАТЕЛЬНО ДО АНАЛИЗА И СПОРОВ!): в 2–4 ёмких живых репликах (topicTag «Обзор тура и таблицы») ведущий или Дмитрий Шнякин кратко подводит черту под ${roundTitle}: что ${isSupercupFocus || isNationalFocus ? `матч «${snap.focusedCompLabel}» завершился` : `тур ${snap.focusedCompLabel} завершился`}, коротко и чётко озвучивает результаты сыгранных игр (с фамилиями авторов голов и героев из scorers / topPerformers) и актуальный турнирный контекст (${isCupFocus ? "cupGroupsOverview" : "rplStandingsOverview"}) — главное НЕ повторять эту сводку позже!;
-(4) ДИСКУССИЯ И ПРОШЛЫЕ ПРОГНОЗЫ: и только ПОСЛЕ этого обзора студия идёт в эмоциональную дискуссию по ${snap.focusedCompLabel} с фамилиями игроков и тренеров, разбор прошлых прогнозов и мостик к первому матчу.`
+(3) КОРОТКИЙ ОБЗОР ТУРА И ТАБЛИЦЫ ПЕРЕД ДИСКУССИЕЙ (ОБЯЗАТЕЛЬНО ДО АНАЛИЗА И СПОРОВ!): в 2–4 ёмких живых репликах (topicTag «Обзор тура и таблицы») ведущий или Дмитрий Шнякин кратко подводит черту под ${roundTitle}: что ${isSupercupFocus || isNationalFocus ? `матч «${snap.focusedCompLabel}» завершился` : `тур ${snap.focusedCompLabel} завершился`}, коротко и чётко озвучивает результаты сыгранных игр (с фамилиями авторов голов и героев из scorers / topPerformers) и актуальный турнирный контекст (${isCupFocus ? "cupGroupsOverview" : "rplStandingsOverview"}) — главное НЕ повторять эту сводку позже! Если в roundMatchResults у матча стоит isTechDefeat: true — чётко назови его техническим поражением (игры на поле не было) и НЕ приписывай ему голов или игровой борьбы!
+(4) ДИСКУССИЯ И ПРОШЛЫЕ ПРОГНОЗЫ: и только ПОСЛЕ этого обзора студия идёт в эмоциональную дискуссию по ${snap.focusedCompLabel} с фамилиями игроков и тренеров, разбор прошлых прогнозов (если статус "void" — скажи, что прогноз аннулирован из-за отсутствия игры, не придумывай борьбу) и мостик к первому матчу.`
           : actIndex === 1
-            ? `Сгенерируй от ${minL} до ${maxL} уникальных реплик (${snap.focusDirective}). Разбери ПОСЛЕДОВАТЕЛЬНО, матч за матчем, каждую игру из playedRoundMatches («${roundTitle}», всегда указывай focusFixtureId). Обязательно акцентируй внимание на КОНКРЕТНЫХ футболистах и тренерах из scorers, topPerformers, lowPerformers, substitutions, homeKeyPlayers, awayKeyPlayers, coaches, motm!${isCupFocus ? " Подчеркни кубковую специфику (ротация, цена ошибки в группе/плей-офф, очки 3/2/1/0, серии пенальти)." : isSupercupFocus ? " Подчеркни статус матча за трофей (цена единственной ошибки, нерв финала, готовность лидеров)." : isNationalFocus ? " Подчеркни специфику матча сборной (связки игроков из разных клубов, проверка новичков, тренерский штаб сборной)." : ""} ПО КАЖДОМУ МАТЧУ ОБЯЗАТЕЛЬНЫ ВСЕ 4 ЭТАПА (глубоко, БЕЗ ПОВТОРОВ фраз и без пересказа счёта по второму кругу!): (1) впечатления и нерв матча; (2) тактический анализ, замены и персоналии; (3) ключевые и переломные эпизоды; (4) выводы и плавная связка к следующему матчу (в конце — мостик к судейству).`
+            ? `Сгенерируй от ${minL} до ${maxL} уникальных реплик (${snap.focusDirective}). Разбери ПОСЛЕДОВАТЕЛЬНО, матч за матчем, каждую игру из playedRoundMatches («${roundTitle}», всегда указывай focusFixtureId). КРИТИЧЕСКИ ВАЖНО: если у матча указано isTechDefeat: true — скажи честно за 1–2 реплики, что матч на поле НЕ СОСТОЯЛСЯ (техническое поражение, укажи techNote и очки в таблицу), и КАТЕГОРИЧЕСКИ ЗАПРЕЩЕНО придумывать тактику, голы, составы, борьбу или говорить, что команда «хорошо играла, но проиграла»! Для реально сыгранных матчей акцентируй внимание на КОНКРЕТНЫХ футболистах и тренерах из scorers, topPerformers, lowPerformers, substitutions, homeKeyPlayers, awayKeyPlayers, coaches, motm!${isCupFocus ? " Подчеркни кубковую специфику (ротация, цена ошибки в группе/плей-офф, очки 3/2/1/0, серии пенальти)." : isSupercupFocus ? " Подчеркни статус матча за трофей (цена единственной ошибки, нерв финала, готовность лидеров)." : isNationalFocus ? " Подчеркни специфику матча сборной (связки игроков из разных клубов, проверка новичков, тренерский штаб сборной)." : ""} ПО КАЖДОМУ СЫГРАННОМУ МАТЧУ ОБЯЗАТЕЛЬНЫ ВСЕ 4 ЭТАПА (глубоко, БЕЗ ПОВТОРОВ фраз и без пересказа счёта по второму кругу!): (1) впечатления и нерв матча; (2) тактический анализ, замены и персоналии; (3) ключевые и переломные эпизоды; (4) выводы и плавная связка к следующему матчу (в конце — мостик к судейству).`
             : actIndex === 2
-              ? `Сгенерируй от ${minL} до ${maxL} уникальных реплик. Полноценное включение судейского эксперта Сергея Лапочкина (speakerId: "${refereeExpert.id}"). Участники студии жестко и эмоционально разбирают с ним конкретные карточки, пенальти, VAR и оценки арбитров из officiatingCases (указывай фамилии арбитров, участников фолов и споров из involvedPlayers), а Лапочкин подробно и спокойно разбирает методику, механику контакта, APP и протокол VAR. Без повторов уже сказанных тезисов! Заверши переходом к интервью тренеров и футболистов.`
+              ? `Сгенерируй от ${minL} до ${maxL} уникальных реплик. Полноценное включение судейского эксперта Сергея Лапочкина (speakerId: "${refereeExpert.id}"). Участники студии жестко и эмоционально разбирают с ним конкретные карточки, пенальти, VAR и оценки арбитров ТОЛЬКО из officiatingCases (технические поражения уже исключены и НИКОГДА не оцениваются судьями!). Если officiatingCases пуст — Лапочкин коротко поясняет, что несостоявшиеся матчи не судятся и не оцениваются. Без повторов уже сказанных тезисов! Заверши переходом к интервью тренеров и футболистов.`
               : actIndex === 3
-                ? `СТРОГОЕ ОГРАНИЧЕНИЕ ПО ОБЪЁМУ: сгенерируй от ${minL} до ${maxL} коротких реплик, СУММАРНО НА ВЕСЬ РАЗДЕЛ СТРОГО 50–70 СЛОВ (не более 70 слов во всех репликах этого блока вместе!). Компактный, ёмкий разбор интервью главных тренеров и футболистов ДО матча (preMatch — ожидания), ВО ВРЕМЯ перерыва (halftimePlayers — эмоции и свежесть/усталость игроков) и ПОСЛЕ матча (postMatch / motm) из matchInterviewsDigest: назови конкретные фамилии тренеров и футболистов, коротко оцени их слова, ожидания и текущее состояние футболистов.`
+                ? `СТРОГОЕ ОГРАНИЧЕНИЕ ПО ОБЪЁМУ: сгенерируй от ${minL} до ${maxL} коротких реплик, СУММАРНО НА ВЕСЬ РАЗДЕЛ СТРОГО 50–70 СЛОВ (не более 70 слов во всех репликах этого блока вместе!). Компактный, ёмкий разбор интервью главных тренеров и футболистов ДО матча (preMatch — ожидания), ВО ВРЕМЯ перерыва (halftimePlayers — эмоции и свежесть/усталость игроков) и ПОСЛЕ матча (postMatch / motm) ТОЛЬКО из matchInterviewsDigest (матчи с ТП исключены — если matchInterviewsDigest пуст, прямо скажи, что интервью после технических поражений не проводились!).`
                 : actIndex === 4
                   ? `Сгенерируй от ${minL} до ${maxL} уникальных реплик. Подробный разговор о таблицах и КОНКРЕТНЫХ РАСКЛАДАХ (используй точные цифры и фамилии лидеров, не выдумывай очки!):
 ${act4TournamentInstruction}
@@ -4609,7 +4801,7 @@ ${JSON.stringify(spec0.contextObj)}
 ВАЖНО для act1: плавно продолжай эфир сразу после act0 (без повторного приветствия и без пересказа общих цифр из act0!), общаются только студийные эксперты (${experts.map((e) => e.id).join(", ")}), БЕЗ ${refereeExpert.id}.
 ${slotMeta.isForecastOnly
   ? `Разбери ПОСЛЕДОВАТЕЛЬНО КАЖДУЮ предстоящую игру из upcomingMatchesToPreview (все ${upCount} встреч, обязательно указывай focusFixtureId и topicTag с парой команд). Сравни тренеров, лидеров и тактические сценарии. В конце act1 — плавный переход к ожиданию жёсткой борьбы и подключению ${refereeExpert.name}.`
-  : `Разбери ПОСЛЕДОВАТЕЛЬНО КАЖДЫЙ матч из playedRoundMatches (все ${doneCount} встреч, обязательно указывай focusFixtureId и topicTag с парой команд). По каждому матчу выдерживай 4 шага: (1) живые впечатления, (2) тактика/статистика/замены/персоналии с реальными фамилиями, (3) переломный момент (turningPoint) и ключевые эпизоды, (4) вывод и плавный мостик. В конце act1 — естественный переход к спорным судейским решениям и подключению ${refereeExpert.name}.`}
+  : `Разбери ПОСЛЕДОВАТЕЛЬНО КАЖДЫЙ матч из playedRoundMatches (все ${doneCount} встреч, обязательно указывай focusFixtureId и topicTag с парой команд). Если у матча isTechDefeat: true — отметь за 1–2 реплики факт технического поражения и очки в таблицу, НЕ придумывай игру на поле, тактику, интервью или "команда хорошо играла"! Для сыгранных матчей выдерживай 4 шага: (1) живые впечатления, (2) тактика/статистика/замены/персоналии с реальными фамилиями, (3) переломный момент (turningPoint) и ключевые эпизоды, (4) вывод и плавный мостик. В конце act1 — естественный переход к спорным судейским решениям и подключению ${refereeExpert.name}.`}
 Данные для act1:
 ${JSON.stringify(spec1.contextObj)}
 

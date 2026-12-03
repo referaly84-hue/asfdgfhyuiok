@@ -162,6 +162,7 @@ function pickBestEleven433(candidates: any[]): any[] {
 }
 
 export function computeMatchRatings(match: any, fixture: any, homeName: string, awayName: string): any[] {
+  if (fixture?.tech) return [];
   const ratings: any[] = [];
   const events = match?.events || [];
   const homeLineup = match?.lineup?.home || fixture?.lineup?.home || [];
@@ -193,6 +194,7 @@ export function computeMatchRatings(match: any, fixture: any, homeName: string, 
 }
 
 export function getMatchMotm(match: any, fixture: any, homeName: string, awayName: string, coachHome?: any, coachAway?: any): any {
+  if (fixture?.tech) return null;
   const ratings = match?.ratings || computeMatchRatings(match, fixture, homeName, awayName);
   if (!ratings.length) {
     return {
@@ -228,7 +230,7 @@ export function getMatchMotm(match: any, fixture: any, homeName: string, awayNam
 
 export function buildTeamOfRound(round: number | string, comp: string, fixtures: any[], matchesMap: any, teamsMap: any): any {
   const roundFx = (fixtures || []).filter((f: any) =>
-    f.comp === comp && f.status === 'done' && (f.label === round || `${f.round}-й тур` === round || String(f.round) === String(round))
+    f.comp === comp && f.status === 'done' && !f.tech && (f.label === round || `${f.round}-й тур` === round || String(f.round) === String(round))
   );
   if (!roundFx.length) {
     return { round, comp, formation: '4-3-3', starters: [], players: [], bestPlayer: null, coachOfRound: null };
@@ -341,7 +343,7 @@ export function buildTeamOfRound(round: number | string, comp: string, fixtures:
 
 export function buildTeamOfMonth(month: string, comp: string, fixtures: any[], matchesMap: any, teamsMap: any, isSeason = false): any {
   const monthFx = (fixtures || []).filter((f: any) =>
-    f.comp === comp && f.status === 'done' && (isSeason || String(f.date || '').startsWith(month))
+    f.comp === comp && f.status === 'done' && !f.tech && (isSeason || String(f.date || '').startsWith(month))
   );
   const monthLabel = formatMonthLabelRu(month);
   if (!monthFx.length) {

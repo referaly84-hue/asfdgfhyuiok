@@ -1609,7 +1609,7 @@ export function createChannelsController(ctx: ChannelsServerContext) {
     if (params.kind === "team_round") {
       const targetComp = (comp === "national" || comp === "national_u21") ? "rpl" : comp;
       const compDone = ctx.seasonFx()
-        .filter((f) => f.comp === targetComp && f.status === "done")
+        .filter((f) => f.comp === targetComp && f.status === "done" && !f.tech)
         .sort((a, b) => (Number(a.round) || 0) - (Number(b.round) || 0) || String(a.date || "").localeCompare(String(b.date || "")));
       const rounds = [...new Set(compDone.map((f) => ctx.roundLabel(f)))];
       const selRound = params.round && rounds.includes(params.round) ? params.round : (rounds[rounds.length - 1] || "1-й тур");
@@ -1629,7 +1629,7 @@ export function createChannelsController(ctx: ChannelsServerContext) {
 
     if (params.kind === "team_month") {
       const targetComp = (comp === "national" || comp === "national_u21") ? "rpl" : comp;
-      const compDone = ctx.seasonFx().filter((f) => f.comp === targetComp && f.status === "done");
+      const compDone = ctx.seasonFx().filter((f) => f.comp === targetComp && f.status === "done" && !f.tech);
       const months = [...new Set(compDone.map((f) => String(f.date || "").slice(0, 7)).filter(Boolean))].sort();
       const selMonth = params.month && months.includes(params.month) ? params.month : (months[months.length - 1] || ctx.nowMskParts().dateStr.slice(0, 7));
       const mFx = compDone.filter((f) => String(f.date || "").startsWith(selMonth));
@@ -1822,14 +1822,18 @@ export function createChannelsController(ctx: ChannelsServerContext) {
       teamRoundSkipped = true;
     } else {
       try {
-        await ctx.ensureMatches(doneFx.map((x: any) => x.id));
+        const playedFx = doneFx.filter((x: any) => !x.tech);
+        if (!playedFx.length) {
+          teamRoundSkipped = true;
+        } else {
+        await ctx.ensureMatches(playedFx.map((x: any) => x.id));
         const matchesMap: Record<string, any> = {};
-        for (const f of doneFx) {
+        for (const f of playedFx) {
           const m = ctx.getMatch(f.id);
           if (m) matchesMap[f.id] = m;
         }
         const teamsMap = Object.fromEntries((db.teams || []).map((t: any) => [t.id, ctx.pubTeam(t)]));
-        const roundAwards = ctx.buildTeamOfRound(rLabel, comp, doneFx, matchesMap, teamsMap);
+        const roundAwards = ctx.buildTeamOfRound(rLabel, comp, playedFx, matchesMap, teamsMap);
         if (!roundAwards || (!roundAwards.starters?.length && !roundAwards.bestPlayer)) {
           errors.push("Сборная тура не сформирована (нет данных по игрокам)");
         } else {
@@ -1869,6 +1873,7 @@ export function createChannelsController(ctx: ChannelsServerContext) {
               ctx.save();
             }
           }
+        }
         }
       } catch (e: any) {
         const msg = e?.message || String(e);
@@ -2038,26 +2043,29 @@ export function createChannelsController(ctx: ChannelsServerContext) {
             try {
               const monthTargets = resolveAutoChannels(comp, "teamOfMonth");
               if (monthTargets.length) {
-                await ctx.ensureMatches(monthAllFx.map((x: any) => x.id));
-                const mMap: Record<string, any> = {};
-                for (const f of monthAllFx) {
-                  const mo = ctx.getMatch(f.id);
-                  if (mo) mMap[f.id] = mo;
-                }
-                const tMap = Object.fromEntries((db.teams || []).map((t: any) => [t.id, ctx.pubTeam(t)]));
-                const mAwards = ctx.buildTeamOfMonth(ym, comp, monthAllFx, mMap, tMap, false);
-                if (mAwards && (mAwards.starters?.length || mAwards.bestPlayer)) {
-                  const mLabel = ctx.formatAwardMonthLabelRu(ym);
-                  const { buffer } = await renderBestTeamPitchPng("СБОРНАЯ МЕСЯЦА", mLabel, mAwards, comp);
-                  const html = buildTeamAwardHtmlText(comp, true, mLabel, mAwards);
-                  let delivered = 0;
-                  for (const cid of monthTargets) {
-                    const dr = await deliverNowToChannel(cid, { comp, kind: "team_month", text: html, photoBuffer: buffer, caption: `🌟 <b>Сборная месяца · ${ctx.esc(COMP_META[comp]?.short || comp)} · ${ctx.esc(mLabel)}</b>` });
-                    if (dr.ok) delivered++;
+                const monthPlayedFx = monthAllFx.filter((x: any) => !x.tech);
+                if (monthPlayedFx.length) {
+                  await ctx.ensureMatches(monthPlayedFx.map((x: any) => x.id));
+                  const mMap: Record<string, any> = {};
+                  for (const f of monthPlayedFx) {
+                    const mo = ctx.getMatch(f.id);
+                    if (mo) mMap[f.id] = mo;
                   }
-                  if (delivered > 0) {
-                    db.settings.tgMonthAwardsSent[mKey] = new Date().toISOString();
-                    ctx.save();
+                  const tMap = Object.fromEntries((db.teams || []).map((t: any) => [t.id, ctx.pubTeam(t)]));
+                  const mAwards = ctx.buildTeamOfMonth(ym, comp, monthPlayedFx, mMap, tMap, false);
+                  if (mAwards && (mAwards.starters?.length || mAwards.bestPlayer)) {
+                    const mLabel = ctx.formatAwardMonthLabelRu(ym);
+                    const { buffer } = await renderBestTeamPitchPng("СБОРНАЯ МЕСЯЦА", mLabel, mAwards, comp);
+                    const html = buildTeamAwardHtmlText(comp, true, mLabel, mAwards);
+                    let delivered = 0;
+                    for (const cid of monthTargets) {
+                      const dr = await deliverNowToChannel(cid, { comp, kind: "team_month", text: html, photoBuffer: buffer, caption: `🌟 <b>Сборная месяца · ${ctx.esc(COMP_META[comp]?.short || comp)} · ${ctx.esc(mLabel)}</b>` });
+                      if (dr.ok) delivered++;
+                    }
+                    if (delivered > 0) {
+                      db.settings.tgMonthAwardsSent[mKey] = new Date().toISOString();
+                      ctx.save();
+                    }
                   }
                 }
               }

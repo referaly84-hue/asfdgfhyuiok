@@ -1325,6 +1325,7 @@ function ratingHashOffset(key: string) {
   return +(u * 0.36 - 0.16).toFixed(2);
 }
 function computeMatchRatings(match, fixture, homeName, awayName) {
+  if (fixture?.tech) return [];
   const ctx = match?.ctx;
   const events = Array.isArray(match?.events) ? match.events : [];
   const stats = match?.stats || fixture?.st || (ctx && events.length ? computeStats(events, ctx) : null);
@@ -1998,6 +1999,7 @@ function buildContextualInterviewAnswer(question: string, f: any, motm: any, HNa
   ], seed, 6);
 }
 function getMatchMotm(match, fixture, homeName, awayName, coachHome, coachAway) {
+  if (fixture?.tech) return null;
   const cached = Array.isArray(match?.ratings) && match.ratings.length ? match.ratings : null;
   const ratings = cached || computeMatchRatings(match, fixture, homeName, awayName);
   if (!ratings.length) {
@@ -2248,6 +2250,7 @@ function buildFallbackMatchInterviews(params: {
   finalScore?: [number, number];
 }) {
   const { fixture: f, events = [], ctx, homeName, awayName } = params;
+  if (f?.tech) return null;
   const coachHome = params.coachHome || ctx?.coaches?.home?.coach || getCoachForTeam(f?.home);
   const coachAway = params.coachAway || ctx?.coaches?.away?.coach || getCoachForTeam(f?.away);
   const hg = Number(params.finalScore?.[0] ?? f?.hg ?? f?.final?.[0] ?? 0);
@@ -2645,6 +2648,15 @@ async function generateMatchInterviewsWithAI(params: {
   finalScore?: [number, number];
 }) {
   const f = params.fixture;
+  if (f?.tech) {
+    return {
+      interviews: null,
+      hasPart1Ai: false,
+      hasPart2Ai: false,
+      hasAnyAi: false,
+      preliminaryRatingsRes: { ratings: [], source: "formula", aiMotmId: null }
+    };
+  }
   const events = params.events || [];
   const ctx = params.ctx || {};
   const homeName = sideDisplayName(f, "home");
@@ -2930,7 +2942,9 @@ function assembleMatchInterviewsFromParts(params: {
     motm: prelimMotm,
     finalScore: [hg, ag]
   });
-  ensureDistinctHalftimeSides(fallback.halftime, cleanHtFb2.halftime);
+  if (cleanHtFb2?.halftime && fallback?.halftime) {
+    ensureDistinctHalftimeSides(fallback.halftime, cleanHtFb2.halftime);
+  }
 
   return {
     interviews: fallback,
@@ -3169,7 +3183,7 @@ function pickBestTeam11(candidates): { formation: string; starters: any[] } {
 }
 function buildTeamOfRound(round, comp, fixtures, matchesMap, teamsMap) {
   const roundFx = (fixtures || []).filter((f) =>
-    f.comp === comp && f.status === "done" && (roundLabel(f) === round || String(f.round) === String(round))
+    f.comp === comp && f.status === "done" && !f.tech && (roundLabel(f) === round || String(f.round) === String(round))
   );
   if (!roundFx.length) {
     return { round, comp, formation: "4-3-3", starters: [], players: [], bestPlayer: null, coachOfRound: null };
@@ -3278,7 +3292,7 @@ function buildTeamOfRound(round, comp, fixtures, matchesMap, teamsMap) {
 }
 function buildTeamOfMonth(month, comp, fixtures, matchesMap, teamsMap, isSeason = false) {
   const monthFx = (fixtures || []).filter((f) =>
-    f.comp === comp && f.status === "done" && (isSeason || String(f.date || "").startsWith(month))
+    f.comp === comp && f.status === "done" && !f.tech && (isSeason || String(f.date || "").startsWith(month))
   );
   const monthLabel = isSeason ? "Сезон" : formatAwardMonthLabelRu(month);
   if (!monthFx.length) {
@@ -10305,7 +10319,7 @@ function reconcileRefereeStats() {
     asstAcc.set(a.id, { matches: 0, sumRating: 0 });
   }
   const doneFixtures = [...db.fixtures || []]
-    .filter((f) => f && f.status === "done")
+    .filter((f) => f && f.status === "done" && !f.tech)
     .sort((a, b) => String(a.date || "").localeCompare(String(b.date || "")) || (Number(a.round || 0) - Number(b.round || 0)));
 
   for (const f of doneFixtures) {
@@ -10479,7 +10493,7 @@ function reconcileRefereeStats() {
   }
 }
 function updateRefereeStats(f, events = [], matchObj: any = null) {
-  if (!db?.referees) return;
+  if (!db?.referees || !f || f.tech) return;
   const r = db.referees.find((x) => (f?.refereeId && x.id === f.refereeId) || (f?.refereeName && x.name === f.refereeName));
   const rawHead = matchObj?.refereeReport || f?.refereeReport;
   if (r && rawHead) {
@@ -10527,7 +10541,7 @@ async function evaluateMatchRefereesWithAI(
   matchObjInput: any = null,
   opts: { force?: boolean; saveMatch?: boolean } = {}
 ): Promise<{ refereeReport: any; varReport: any; assistantsReport: any } | null> {
-  if (!f || !hasLLM()) return null;
+  if (!f || f.tech || !hasLLM()) return null;
   const mObj = matchObjInput || getMatch(f.id) || {};
   const supportsVar = fixtureSupportsVar(f) && !!(f.varReferee || f.avarReferee);
   const hasAssts = Array.isArray(f.assistants) && f.assistants.length > 0;
@@ -20764,9 +20778,21 @@ function applyTechDefeat(f, pr) {
   f.final = null;
   f.pen = null;
   f.st = null;
+  f.motm = null;
+  f.ht = null;
+  f.lateGoal75 = false;
+  f.refereeReport = null;
+  f.varReport = null;
+  f.assistantsReport = null;
   f.pos = 0;
   f.err = "";
   f.genProgress = null;
+  try {
+    fs3.unlinkSync(path3.join(MDIR, f.id + ".json"));
+  } catch {
+  }
+  pgDeleteMatch(f.id);
+  mcache.delete(f.id);
   const hName = sideDisplayName(f, "home"), aName = sideDisplayName(f, "away");
   const fineNotes: string[] = [];
   if (hb && f.home) {
@@ -20782,6 +20808,7 @@ function applyTechDefeat(f, pr) {
   f.status = "done";
   if (!both) checkPlayoffShootout(f);
   settlePredictionsForFixture(getAdsCtx(), f);
+  reconcileRefereeStats();
   invalidateAgg();
   advanceCup();
   save();
@@ -23162,7 +23189,7 @@ async function maybeSendRoundAwardsToTg(finishedFixture: any) {
     );
     if (roundAllFx.length < 2) return;
     if (!roundAllFx.every((x) => x.status === "done" || x.status === "cancelled")) return;
-    const doneFx = roundAllFx.filter((x) => x.status === "done");
+    const doneFx = roundAllFx.filter((x) => x.status === "done" && !x.tech);
     if (!doneFx.length) return;
     db.settings.tgRoundAwardsSent ||= {};
     const sentKey = `${season}::${comp}::${rLabel}`;
@@ -25957,15 +25984,16 @@ app.get("/api/match/:id", async (req, res) => {
   if (!f) return fail(res, "\u041C\u0430\u0442\u0447 \u043D\u0435 \u043D\u0430\u0439\u0434\u0435\u043D", 404);
   const m = await ensureMatch(f.id);
   const isAdm = req.me?.role === "admin";
+  const isTechDefeat = !!f.tech;
   const HName = sideDisplayName(f, "home"), AName = sideDisplayName(f, "away");
   const coachHome = getCoachForTeam(f.home);
   const coachAway = getCoachForTeam(f.away);
   const isValidMotm = (x: any) => !!(x && x.name && x.name !== "Лучший игрок матча" && x.playerId !== "motm_1");
-  let rawMotm = isValidMotm(m?.motm) ? m.motm : null;
-  if (!rawMotm && f.status === "done" && m) {
+  let rawMotm = !isTechDefeat && isValidMotm(m?.motm) ? m.motm : null;
+  if (!isTechDefeat && !rawMotm && f.status === "done" && m) {
     rawMotm = getMatchMotm(m, f, HName, AName, coachHome, coachAway);
   }
-  if (!rawMotm && isValidMotm(f.motm)) {
+  if (!isTechDefeat && !rawMotm && isValidMotm(f.motm)) {
     const mp = f.motm.pid ? player(f.motm.pid) : null;
     const mTid = f.motm.teamId || mp?.teamId || f.home;
     const mSide = f.motm.side || m?.ctx?.pidSide?.[f.motm.pid] || (mTid === f.away && f.home !== f.away ? "away" : "home");
@@ -25985,7 +26013,7 @@ app.get("/api/match/:id", async (req, res) => {
     };
   }
   let motmOut = null;
-  if (rawMotm) {
+  if (!isTechDefeat && rawMotm) {
     const rawPid = rawMotm.pid || rawMotm.id || rawMotm.playerId;
     const mp = rawPid ? player(rawPid) : null;
     const motmSide = rawMotm.side || m?.ctx?.pidSide?.[rawPid] || (rawMotm.teamId === f.away && f.home !== f.away ? "away" : "home");
@@ -26024,7 +26052,7 @@ app.get("/api/match/:id", async (req, res) => {
   }
   const hasStoredRatings = Array.isArray(m?.ratings) && m.ratings.length > 0;
   let ratingsList: any[] = [];
-  if (m && (f.status === "live" || f.status === "done")) {
+  if (!isTechDefeat && m && (f.status === "live" || f.status === "done")) {
     const evSlice = f.status === "live" ? m.events.slice(0, f.pos) : m.events;
     const isFinalMatch = f.status === "done";
     const stObj = isFinalMatch ? (m.stats || f.st || computeStats(evSlice, m.ctx, { final: true })) : computeStats(evSlice, m.ctx, { final: false });
@@ -26048,8 +26076,8 @@ app.get("/api/match/:id", async (req, res) => {
   const liveSlice = (m && f.status === "live") ? (m.events || []).slice(0, f.pos) : (m?.events || []);
   const mfRoute = resolveMatchFormat(f);
   const htThreshold = mfRoute.breakMinutes.length ? mfRoute.breakMinutes[0] + 1 : Infinity;
-  const hasReachedHalftime = f.status === "done" || (f.status === "live" && liveSlice.some((ev: any) => ev?.type === "halftime" || Number(ev?.min || 0) >= htThreshold));
-  const fallbackIv = (m?.events?.length || f.status === "done") ? buildFallbackMatchInterviews({
+  const hasReachedHalftime = !isTechDefeat && (f.status === "done" || (f.status === "live" && liveSlice.some((ev: any) => ev?.type === "halftime" || Number(ev?.min || 0) >= htThreshold)));
+  const fallbackIv = !isTechDefeat && (m?.events?.length || f.status === "done") ? buildFallbackMatchInterviews({
     fixture: f,
     events: m?.events || [],
     ctx: m?.ctx || {},
@@ -26060,7 +26088,7 @@ app.get("/api/match/:id", async (req, res) => {
     motm: motmOut,
     finalScore: [Number(f.hg ?? f.final?.[0] ?? 0), Number(f.ag ?? f.final?.[1] ?? 0)]
   }) : null;
-  const rawInterviews = m?.interviews || fallbackIv;
+  const rawInterviews = !isTechDefeat ? (m?.interviews || fallbackIv) : null;
   const enrichIvBlock = (stored: any, fb: any, maxQ = 4) => {
     if (!stored && !fb) return null;
     const s = stored || fb;
@@ -26137,7 +26165,7 @@ app.get("/api/match/:id", async (req, res) => {
     h2h: getHeadToHead(f.home, f.away, f.id),
     commentators: serializeCommentatorsList()
   };
-  if (m && !m.partial && (f.status === "live" || f.status === "done")) {
+  if (!isTechDefeat && m && !m.partial && (f.status === "live" || f.status === "done")) {
     out.events = f.status === "live" ? m.events.slice(0, f.pos) : m.events;
     const rawStats = f.status === "done" ? (m.stats || computeStats(out.events, m.ctx, { final: true })) : computeStats(out.events, m.ctx, { final: false });
     if (rawStats && rawStats.players) {
@@ -26416,6 +26444,7 @@ function sanitizeInterviewAnswer(rawAns: string, playerName: string): string {
 app.post("/api/match/:id/interview", async (req, res) => {
   const f = fx(req.params.id);
   if (!f || f.status !== "done") return fail(res, "Матч ещё не завершён");
+  if (f.tech) return fail(res, "Матч завершился техническим поражением — интервью не проводилось", 400);
   const m = await ensureMatch(f.id);
   const HName = tn(f.home), AName = tn(f.away);
   const cH = getCoachForTeam(f.home), cA = getCoachForTeam(f.away);
@@ -27847,7 +27876,7 @@ app.get("/api/awards/round", async (req, res) => {
   const isAdmin = req.me?.role === "admin";
   const comp = String(req.query.comp || "rpl");
   const compFx = seasonFx()
-    .filter((f) => f.comp === comp && f.status === "done")
+    .filter((f) => f.comp === comp && f.status === "done" && !f.tech)
     .sort((a, b) => (Number(a.round) || 0) - (Number(b.round) || 0) || String(a.date || "").localeCompare(String(b.date || "")));
   const rounds = [...new Set(compFx.map((f) => roundLabel(f)))];
   let requestedRound = String(req.query.round || "");
@@ -27873,7 +27902,7 @@ app.get("/api/awards/round", async (req, res) => {
 app.get("/api/awards/month", async (req, res) => {
   const isAdmin = req.me?.role === "admin";
   const comp = String(req.query.comp || "rpl");
-  const compFx = seasonFx().filter((f) => f.comp === comp && f.status === "done");
+  const compFx = seasonFx().filter((f) => f.comp === comp && f.status === "done" && !f.tech);
   const months = [...new Set(compFx.map((f) => String(f.date || "").slice(0, 7)).filter(Boolean))].sort();
   let requestedMonth = String(req.query.month || "");
   if (!requestedMonth || (months.length && !months.includes(requestedMonth))) {
@@ -27914,7 +27943,7 @@ app.get("/api/awards/season", async (req, res) => {
     reason: `\u041F\u0440\u0438\u0432\u0451\u043B \u043A\u043E\u043C\u0430\u043D\u0434\u0443 \xAB${championTeam.name}\xBB \u043A \u0447\u0435\u043C\u043F\u0438\u043E\u043D\u0441\u043A\u043E\u043C\u0443 \u0442\u0438\u0442\u0443\u043B\u0443`
   } : null;
   const matchesMap = {};
-  const compDoneFx = seasonFx().filter((f2) => f2.comp === comp && f2.status === "done");
+  const compDoneFx = seasonFx().filter((f2) => f2.comp === comp && f2.status === "done" && !f2.tech);
   await ensureMatches(compDoneFx.map((f) => f.id));
   for (const f of compDoneFx) {
     const m = getMatch(f.id);
@@ -33765,6 +33794,9 @@ app.post("/api/admin/fixture/tech-defeat", admin, (req, res) => {
   f.motm = null;
   f.ht = null;
   f.lateGoal75 = false;
+  f.refereeReport = null;
+  f.varReport = null;
+  f.assistantsReport = null;
 
   f.tech = {
     home: homeLose ? [reasonText] : [],
@@ -33790,6 +33822,7 @@ app.post("/api/admin/fixture/tech-defeat", admin, (req, res) => {
 
   if (!both) checkPlayoffShootout(f);
   settlePredictionsForFixture(getAdsCtx(), f);
+  reconcileRefereeStats();
   invalidateAgg();
   if (f.comp === "cup") advanceCup();
   saveNow(true);
@@ -34478,7 +34511,7 @@ async function syncDatabaseWithSecretsIfChanged(req?: any) {
 await initOrReloadDatabaseStorage({ isBoot: true });
 app.get("/api/admin/referees", admin, async (req, res) => {
   const doneRefs = (db.fixtures || [])
-    .filter((f) => f && f.status === "done" && (f.varReferee || f.avarReferee || f.refereeId || f.refereeName));
+    .filter((f) => f && f.status === "done" && !f.tech && (f.varReferee || f.avarReferee || f.refereeId || f.refereeName));
   const doneVarIds = doneRefs.map((f) => f.id);
   await ensureMatches(doneVarIds);
   reconcileRefereeStats();
@@ -34521,7 +34554,7 @@ app.post("/api/admin/referees/evaluate-ai", admin, async (req, res) => {
   const limit = Math.max(1, Math.min(100, Number(req.body?.limit) || 60));
   const targetRef = refereeId ? (db.referees || []).find((x) => x.id === refereeId) : null;
   const allDone = (db.fixtures || []).filter((f) => {
-    if (!f || f.status !== "done") return false;
+    if (!f || f.status !== "done" || f.tech) return false;
     if (!(f.refereeId || f.refereeName || f.varReferee || f.avarReferee)) return false;
     if (targetRef) {
       return f.refereeId === targetRef.id || f.refereeName === targetRef.name || f.varReferee === targetRef.name || f.avarReferee === targetRef.name;
@@ -34569,6 +34602,9 @@ app.post("/api/admin/referee/evaluate-match-ai", admin, async (req, res) => {
   const f = fx(fid);
   if (!f || f.status !== "done") {
     return fail(res, "Завершённый матч не найден", 404);
+  }
+  if (f.tech) {
+    return fail(res, "Матч завершился техническим поражением — работа арбитра не оценивается", 400);
   }
   await ensureMatches([f.id]);
   try {
@@ -34627,7 +34663,7 @@ app.get("/api/admin/referee/:id/details", admin, async (req, res) => {
   const allFx = db.fixtures || [];
   const needFetchIds: string[] = [];
   for (const f of allFx) {
-    if (f.status !== "done") continue;
+    if (f.status !== "done" || f.tech) continue;
     const isInvolved = f.refereeId === r.id || f.refereeName === r.name || f.varReferee === r.name || f.avarReferee === r.name || f.reserveReferee === r.name;
     if (!isInvolved) continue;
     const isHead = f.refereeId === r.id || f.refereeName === r.name;
@@ -34639,7 +34675,7 @@ app.get("/api/admin/referee/:id/details", admin, async (req, res) => {
   await ensureMatches(needFetchIds);
   const history: any[] = [];
   for (const f of allFx) {
-    if (f.status !== "done") continue;
+    if (f.status !== "done" || f.tech) continue;
     let roleInMatch: string | null = null;
     let roleLabel = "";
     if (f.refereeId === r.id || f.refereeName === r.name) {
