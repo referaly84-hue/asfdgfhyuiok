@@ -109,6 +109,7 @@ import {
   getInterviewCooldownSummary,
   getNtFriendlyAdSummary,
   getTransferCooldownSummary,
+  isVerifiedMgramProof,
   spendNtFriendlyAds,
   refundNtFriendlyAds,
   NT_FRIENDLY_REQUIRED_ADS,
@@ -7852,6 +7853,7 @@ function hasPopulatedSecretsObj(sec: any): boolean {
   if (String(sec.workerUrl || "").trim() || String(sec.workerSecret || "").trim()) return true;
   if (String(sec.adminCode || "").trim()) return true;
   if (extractFlyeroKeyFromObj(sec)) return true;
+  if (extractMgramKeyFromObj(sec)) return true;
   if (extractLinkniSellCodeFromObj(sec)) return true;
   return false;
 }
@@ -8109,6 +8111,30 @@ function extractFlyeroKeyFromObj(obj: any): string {
   }
   return "";
 }
+function extractMgramKeyFromObj(obj: any): string {
+  if (!obj || typeof obj !== "object" || Array.isArray(obj)) return "";
+  const candidates = [
+    obj.mgramApiKey,
+    obj.mgramKey,
+    obj.mgramToken,
+    obj.mgram_api_key,
+    obj.mgram_key,
+    obj.mgram_token,
+    typeof obj.mgram === "string" ? obj.mgram : undefined,
+    obj.MGRAM_API_KEY,
+    obj.MGRAM_KEY,
+    obj.MGRAM_TOKEN,
+    obj.mgram?.apiKey,
+    obj.mgram?.key,
+    obj.mgram?.token,
+  ];
+  for (const c of candidates) {
+    if (c && typeof c === "object") continue;
+    const clean = cleanSecretKeyValue(c);
+    if (clean) return clean;
+  }
+  return "";
+}
 function normalizeLinkniSellCode(raw: any): string {
   const s = cleanSecretKeyValue(raw);
   if (!s) return "";
@@ -8284,6 +8310,136 @@ function resolveFlyeroApiKey(): string {
   }
   return "";
 }
+function resolveMgramApiKey(): string {
+  const fromEnv = cleanSecretKeyValue(
+    process.env.MGRAM_API_KEY ||
+    process.env.MGRAM_TOKEN ||
+    process.env.MGRAM_KEY ||
+    process.env.mgramApiKey
+  );
+  if (fromEnv) return fromEnv;
+  const sec = readSecretsFile();
+  const fromSec = extractMgramKeyFromObj(sec);
+  if (fromSec) return fromSec;
+
+  const secretPaths: string[] = [];
+  const pushPath = (d: string) => {
+    if (d && !secretPaths.includes(d)) secretPaths.push(d);
+  };
+  pushPath(path3.resolve("secret"));
+  pushPath(path3.resolve("secrets"));
+  pushPath(path3.resolve("secret.json"));
+  pushPath(path3.resolve("secret.txt"));
+  pushPath(path3.resolve("secrets.json"));
+  pushPath(path3.resolve("secrets.txt"));
+  pushPath(path3.resolve("mgram.key"));
+  pushPath(path3.resolve("mgram.txt"));
+  pushPath(path3.resolve("mgram"));
+  pushPath(path3.resolve("mgram.json"));
+  pushPath(path3.resolve("data", "secret"));
+  pushPath(path3.resolve("data", "secrets"));
+  pushPath(path3.resolve("data", "secret.json"));
+  pushPath(path3.resolve("data", "secrets.json"));
+  try {
+    const modDir = path3.dirname(fileURLToPath(import.meta.url));
+    pushPath(path3.join(modDir, "secret"));
+    pushPath(path3.join(modDir, "secrets"));
+    pushPath(path3.join(modDir, "secret.json"));
+    pushPath(path3.join(modDir, "secret.txt"));
+    pushPath(path3.join(modDir, "secrets.json"));
+    pushPath(path3.join(modDir, "secrets.txt"));
+    pushPath(path3.join(modDir, "mgram.key"));
+    pushPath(path3.join(modDir, "mgram.txt"));
+    pushPath(path3.join(modDir, "mgram"));
+    pushPath(path3.join(modDir, "mgram.json"));
+    pushPath(path3.join(modDir, "data", "secret"));
+    pushPath(path3.join(modDir, "data", "secrets"));
+    pushPath(path3.join(modDir, "data", "secret.json"));
+    pushPath(path3.join(modDir, "data", "secrets.json"));
+  } catch {}
+  pushPath("/etc/secrets/secret");
+  pushPath("/etc/secrets/secrets");
+  pushPath("/run/secrets/secret");
+  pushPath("/run/secrets/secrets");
+  pushPath("/etc/secrets");
+  pushPath("/run/secrets");
+
+  const priorityFiles = [
+    "mgram.key",
+    "mgram.txt",
+    "mgram",
+    "mgram.json",
+    "mgram_api_key",
+    "mgram_api_key.txt",
+    "secret",
+    "secrets",
+    "secret.json",
+    "secret.txt",
+    "secrets.json",
+    "secrets.txt",
+    ".env",
+  ];
+
+  const readMgramFromFile = (fullPath: string): string => {
+    try {
+      if (!isRegularFile(fullPath)) return "";
+      const st = fs3.statSync(fullPath);
+      if (st.size <= 0 || st.size > 131072) return "";
+      const raw = fs3.readFileSync(fullPath, "utf8").replace(/^\uFEFF/, "").trim();
+      if (!raw) return "";
+      if (fullPath.endsWith(".json") || raw.startsWith("{")) {
+        try {
+          return extractMgramKeyFromObj(JSON.parse(raw));
+        } catch {
+          return "";
+        }
+      }
+      const base = path3.basename(fullPath).toLowerCase();
+      const nonEmptyLines = raw.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith("#"));
+      for (const t of nonEmptyLines) {
+        const kvMatch = t.replace(/^export\s+/i, "").match(/^([A-Za-z0-9_.-]+)\s*[:=]\s*(.+)$/);
+        if (kvMatch) {
+          const lhs = kvMatch[1].trim().toUpperCase();
+          const rhs = cleanSecretKeyValue(kvMatch[2]);
+          if (/MGRAM/.test(lhs) && rhs) return rhs;
+          if (base.startsWith("mgram") && (lhs === "KEY" || lhs === "API_KEY" || lhs === "TOKEN") && rhs) return rhs;
+          continue;
+        }
+      }
+      if (base.startsWith("mgram") && nonEmptyLines.length === 1) {
+        const plain = cleanSecretKeyValue(nonEmptyLines[0]);
+        if (plain && !/\s/.test(plain)) return plain;
+      }
+    } catch {}
+    return "";
+  };
+
+  for (const target of secretPaths) {
+    try {
+      if (!fs3.existsSync(target)) continue;
+      const st = fs3.statSync(target);
+      if (st.isFile()) {
+        const val = readMgramFromFile(target);
+        if (val) return val;
+        continue;
+      }
+      if (!st.isDirectory()) continue;
+      for (const name of priorityFiles) {
+        const val = readMgramFromFile(path3.join(target, name));
+        if (val) return val;
+      }
+      if (target.endsWith(`${path3.sep}secret`) || path3.basename(target) === "secret" || target.endsWith(`${path3.sep}secrets`) || path3.basename(target) === "secrets") {
+        const entries = fs3.readdirSync(target);
+        for (const entry of entries) {
+          if (priorityFiles.includes(entry) || entry.endsWith(".example") || entry.startsWith("README")) continue;
+          const val = readMgramFromFile(path3.join(target, entry));
+          if (val) return val;
+        }
+      }
+    } catch {}
+  }
+  return "";
+}
 function resolveLinkniSellCode(): string {
   const fromDb = normalizeLinkniSellCode(db?.settings?.linkniSellCode);
   if (fromDb) return fromDb;
@@ -8310,6 +8466,7 @@ var HARDCODED = {
   get workerUrl() { return String(readSecretsFile().workerUrl || process.env.GEMINI_PROXY_URL || "").trim(); },
   get workerSecret() { return String(readSecretsFile().workerSecret || process.env.GEMINI_PROXY_SECRET || "").trim(); },
   get flyeroApiKey() { return resolveFlyeroApiKey(); },
+  get mgramApiKey() { return resolveMgramApiKey(); },
   get linkniSellCode() { return resolveLinkniSellCode(); }
 };
 var HARDCODED_LEGACY = {
@@ -25069,7 +25226,12 @@ app.use((req, res, next) => {
   }
   next();
 });
-app.use(express.json({ limit: "5mb" }));
+app.use(express.json({
+  limit: "5mb",
+  verify: (req: any, _res, buf) => {
+    req.rawBody = buf ? buf.toString("utf8") : "";
+  }
+}));
 app.set("etag", false);
 app.use("/api", (req, res, next) => {
   if (!req.path.startsWith("/live/")) {
@@ -26527,16 +26689,21 @@ app.post("/api/match/:id/interview", async (req, res) => {
     return fail(res, `Вы уже задали максимальное количество вопросов лучшему игроку этого матча (${INTERVIEW_Q_LIMIT}/${INTERVIEW_Q_LIMIT}).`, 400);
   }
 
-  // 1. Проверка 2-минутного перерыва и обязательное списание просмотренной рекламы Adsgram
-  const ivCdCheck = checkInterviewAdAllowed(db, actor.actorKey);
-  if (!ivCdCheck.ok) {
-    return fail(res, ivCdCheck.error, 400);
+  // 1. Проверка 2-минутного перерыва (только для Adsgram) и списание просмотренной рекламы Adsgram / MGRAM
+  const isMgramIv = isVerifiedMgramProof(req.body?.adProof, "interview_ask", actor.actorKey, req.me?.role);
+  if (!isMgramIv) {
+    const ivCdCheck = checkInterviewAdAllowed(db, actor.actorKey);
+    if (!ivCdCheck.ok) {
+      return fail(res, ivCdCheck.error, 400);
+    }
   }
-  const adCheck = verifyAndConsumeAdProof(req.body?.adProof, "interview_ask", actor.actorKey, false);
+  const adCheck = verifyAndConsumeAdProof(req.body?.adProof, "interview_ask", actor.actorKey, false, req.me?.role);
   if (!adCheck.ok) {
     return fail(res, adCheck.error, 400);
   }
-  recordInterviewAdCooldown(db, actor.actorKey);
+  if (!isMgramIv) {
+    recordInterviewAdCooldown(db, actor.actorKey);
+  }
   save();
 
   // 2. И только после просмотра рекламы — проверка корректности вопроса
@@ -27403,8 +27570,11 @@ app.get("/api/admin/secrets", admin, async (req, res) => {
     hasFlyeroApiKey: !!resolveFlyeroApiKey(),
     flyeroKeyMasked: maskSecretKey(resolveFlyeroApiKey()),
     flyeroEnabled: db.settings?.flyeroEnabled !== false,
-    flyeroIntervalHours: Number.isFinite(Number(db.settings?.flyeroIntervalHours)) ? Math.max(0, Math.min(168, Number(db.settings.flyeroIntervalHours))) : 4,
+    flyeroIntervalHours: Number.isFinite(Number(db.settings?.flyeroIntervalHours)) ? Math.max(0, Math.min(168, Number(db.settings.flyeroIntervalHours))) : 24,
     requireFlyeroOutsideTg: !!db.settings?.requireFlyeroOutsideTg,
+    hasMgramApiKey: !!resolveMgramApiKey(),
+    mgramKeyMasked: maskSecretKey(resolveMgramApiKey()),
+    mgramEnabled: db.settings?.mgramEnabled !== false,
     linkniSellCode: resolveLinkniSellCode()
   });
 });
@@ -27483,6 +27653,10 @@ app.post("/api/admin/secrets/import", admin, async (req, res) => {
   if (impFlyero) {
     updates.flyeroApiKey = impFlyero;
   }
+  const impMgram = extractMgramKeyFromObj(obj);
+  if (impMgram) {
+    updates.mgramApiKey = impMgram;
+  }
   const impLinkni = extractLinkniSellCodeFromObj(obj);
   if (impLinkni) {
     updates.linkniSellCode = impLinkni;
@@ -27511,6 +27685,7 @@ app.post("/api/admin/secrets/import", admin, async (req, res) => {
     openrouterCount: HARDCODED.openrouterKeys.length,
     hasTgToken: !!tgToken(),
     hasFlyeroApiKey: !!resolveFlyeroApiKey(),
+    hasMgramApiKey: !!resolveMgramApiKey(),
     linkniSellCode: resolveLinkniSellCode(),
     workerUrl: workerBase()
   });
@@ -29755,6 +29930,7 @@ app.post("/api/club/squad/add", needClub, async (req, res) => {
         }
       }
       const trActor = resolveActor(req);
+      const isMgramTr = isVerifiedMgramProof(req.body?.adProof, "transfer_request", trActor.actorKey, req.me?.role);
       const vAd = verifyAndConsumeAdProof(req.body?.adProof, "transfer_request", trActor.actorKey, false, req.me?.role);
       if (!vAd.ok) return fail(res, vAd.error);
       const rawTransferType = String(req.body.transferType || req.body.type || "");
@@ -29800,7 +29976,7 @@ app.post("/api/club/squad/add", needClub, async (req, res) => {
       };
       db.transfers.unshift(trObj);
       tgNotifyTransferOffer(trObj);
-      if (!getTransferCooldownSummary(db, trActor.actorKey).cooldownRemainingMs) {
+      if (!isMgramTr && !getTransferCooldownSummary(db, trActor.actorKey).cooldownRemainingMs) {
         recordTransferAdCooldown(db, trActor.actorKey);
       }
       save();
@@ -31169,6 +31345,7 @@ app.post("/api/club/free-agent/sign", needClub, (req, res) => {
     return fail(res, `Заявка на подписание свободного агента ${p.name} уже отправлена и ожидает одобрения администратора`);
   }
   const trActor = resolveActor(req);
+  const isMgramTr = isVerifiedMgramProof(req.body?.adProof, "transfer_request", trActor.actorKey, req.me?.role);
   const vAd = verifyAndConsumeAdProof(req.body?.adProof, "transfer_request", trActor.actorKey, false, req.me?.role);
   if (!vAd.ok) return fail(res, vAd.error);
   const prevClub = p.formerClub || "Свободный агент";
@@ -31197,7 +31374,7 @@ app.post("/api/club/free-agent/sign", needClub, (req, res) => {
   };
   db.transfers.unshift(trObj);
   tgNotifyTransferOffer(trObj);
-  if (!getTransferCooldownSummary(db, trActor.actorKey).cooldownRemainingMs) {
+  if (!isMgramTr && !getTransferCooldownSummary(db, trActor.actorKey).cooldownRemainingMs) {
     recordTransferAdCooldown(db, trActor.actorKey);
   }
   save();
@@ -31646,9 +31823,12 @@ app.get("/api/admin/overview", admin, async (req, res) => {
       hasFlyeroApiKey: !!resolveFlyeroApiKey(),
       flyeroKeyMasked: maskSecretKey(resolveFlyeroApiKey()),
       flyeroEnabled: db.settings.flyeroEnabled !== false,
-      flyeroIntervalHours: Number.isFinite(Number(db.settings.flyeroIntervalHours)) ? Math.max(0, Math.min(168, Number(db.settings.flyeroIntervalHours))) : 4,
+      flyeroIntervalHours: Number.isFinite(Number(db.settings.flyeroIntervalHours)) ? Math.max(0, Math.min(168, Number(db.settings.flyeroIntervalHours))) : 24,
       requireFlyeroOutsideTg: !!db.settings.requireFlyeroOutsideTg,
-      flyeroPassedUsersCount: db.flyeroPasses ? Object.keys(db.flyeroPasses).length : 0
+      flyeroPassedUsersCount: db.flyeroPasses ? Object.keys(db.flyeroPasses).length : 0,
+      hasMgramApiKey: !!resolveMgramApiKey(),
+      mgramKeyMasked: maskSecretKey(resolveMgramApiKey()),
+      mgramEnabled: db.settings.mgramEnabled !== false
     },
     telegramStatus: tgLastStatus,
     keys: {
@@ -32195,6 +32375,15 @@ app.post("/api/admin/settings", admin, async (req, res) => {
     const fk = cleanSecretKeyValue(b.flyeroApiKey);
     if (fk) secUpdates.flyeroApiKey = fk;
   }
+  if (b.mgramEnabled !== undefined) {
+    s.mgramEnabled = !!b.mgramEnabled;
+  }
+  if (b.clearMgramApiKey) {
+    secUpdates.mgramApiKey = "";
+  } else if (typeof b.mgramApiKey === "string") {
+    const mk = cleanSecretKeyValue(b.mgramApiKey);
+    if (mk) secUpdates.mgramApiKey = mk;
+  }
   if (typeof b.systemPrompt === "string") s.systemPrompt = b.systemPrompt.trim() === SYS_DEFAULT.trim() ? "" : b.systemPrompt;
   if (typeof b.aiPromptNote === "string") s.aiPromptNote = b.aiPromptNote.trim().slice(0, 4e3);
   if (typeof b.aiPromptNoteScope === "string" && ["all", "matches_tv", "matches"].includes(b.aiPromptNoteScope.trim())) {
@@ -32251,8 +32440,11 @@ app.post("/api/admin/settings", admin, async (req, res) => {
     hasFlyeroApiKey: !!resolveFlyeroApiKey(),
     flyeroKeyMasked: maskSecretKey(resolveFlyeroApiKey()),
     flyeroEnabled: db.settings.flyeroEnabled !== false,
-    flyeroIntervalHours: Number.isFinite(Number(db.settings.flyeroIntervalHours)) ? Math.max(0, Math.min(168, Number(db.settings.flyeroIntervalHours))) : 4,
-    requireFlyeroOutsideTg: !!db.settings.requireFlyeroOutsideTg
+    flyeroIntervalHours: Number.isFinite(Number(db.settings.flyeroIntervalHours)) ? Math.max(0, Math.min(168, Number(db.settings.flyeroIntervalHours))) : 24,
+    requireFlyeroOutsideTg: !!db.settings.requireFlyeroOutsideTg,
+    hasMgramApiKey: !!resolveMgramApiKey(),
+    mgramKeyMasked: maskSecretKey(resolveMgramApiKey()),
+    mgramEnabled: db.settings.mgramEnabled !== false
   });
 });
 app.post("/api/admin/database/reconnect", admin, async (req, res) => {
@@ -38499,6 +38691,7 @@ app.post("/api/club/transfer-request", needClub, async (req, res) => {
     return fail(res, "Укажите ФИО игрока, позицию, возраст, страну, клуб и цену (или введите список игроков)");
   }
   const trActor = resolveActor(req);
+  const isMgramTr = isVerifiedMgramProof(req.body?.adProof, "transfer_request", trActor.actorKey, req.me?.role);
   const vAd = verifyAndConsumeAdProof(req.body?.adProof, "transfer_request", trActor.actorKey, false, req.me?.role);
   if (!vAd.ok) return fail(res, vAd.error);
   const createdRequests = [];
@@ -38540,7 +38733,7 @@ app.post("/api/club/transfer-request", needClub, async (req, res) => {
     db.transferRequests.unshift(reqObj);
     createdRequests.push(reqObj);
   }
-  if (!getTransferCooldownSummary(db, trActor.actorKey).cooldownRemainingMs) {
+  if (!isMgramTr && !getTransferCooldownSummary(db, trActor.actorKey).cooldownRemainingMs) {
     recordTransferAdCooldown(db, trActor.actorKey);
   }
   save();
@@ -39260,6 +39453,8 @@ function getAdsCtx(): AdServerContext {
     getSiteUrl: () => String(db.settings.siteUrl || process.env.APP_URL || "").trim().replace(/\/+$/, ""),
     getFlyeroApiKey: resolveFlyeroApiKey,
     saveFlyeroApiKey: (key: string) => saveSecretsFile({ flyeroApiKey: String(key || "").trim() }),
+    getMgramApiKey: resolveMgramApiKey,
+    saveMgramApiKey: (key: string) => saveSecretsFile({ mgramApiKey: String(key || "").trim() }),
     getLinkniSellCode: resolveLinkniSellCode,
     getMatchOfTheTourInfo
   };

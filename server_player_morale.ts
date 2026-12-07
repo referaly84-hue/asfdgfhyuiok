@@ -2,6 +2,7 @@ import type { Express, Request, Response } from "express";
 import {
   PLAYER_TALK_REQUIRED_BLOCK_ID,
   getPlayerTalkCooldownSummary,
+  isVerifiedMgramProof,
   recordPlayerTalkAdCooldown,
   resolveActor,
   verifyAndConsumeAdProof,
@@ -1052,18 +1053,21 @@ export function registerPlayerMoraleRoutes(app: Express, ctx: PlayerMoraleContex
     const message = rawMsg.length >= 4 ? rawMsg : defaultMsgByTopic[topic];
 
     const actor = resolveActor(req);
+    const isMgramPt = isVerifiedMgramProof(req.body?.adProof, "player_talk", actor.actorKey, req.me?.role);
     const adCheck = verifyAndConsumeAdProof(
       req.body?.adProof,
       "player_talk",
       actor.actorKey,
       true,
       req.me?.role,
-      PLAYER_TALK_REQUIRED_BLOCK_ID
+      isMgramPt ? undefined : PLAYER_TALK_REQUIRED_BLOCK_ID
     );
     if (!adCheck.ok) {
       return ctx.fail(res, adCheck.error, 400);
     }
-    recordPlayerTalkAdCooldown(db, actor.actorKey);
+    if (!isMgramPt) {
+      recordPlayerTalkAdCooldown(db, actor.actorKey);
+    }
 
     const snap = buildTeamContextSnapshot(ctx, req.tid);
     const moodBefore = computePlayerMood(ctx, p, snap);

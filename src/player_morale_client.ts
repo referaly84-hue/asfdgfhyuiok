@@ -363,9 +363,9 @@ export function openPlayerTalkModal(opts: {
         `
             : `
           <div style="padding:10px 12px;border-radius:8px;background:#fffbeb;border:1px solid #fcd34d;font-size:12px;color:#92400e;line-height:1.45;margin-bottom:12px">
-            <b>Условия беседы:</b> доступно <b>1 раз за ТО</b> для каждого игрока. Требуется просмотр рекламы Adsgram (блок <code>62767</code>) <b>обязательно с кликом по объявлению</b>. Перерыв между вызовами рекламы — <b>3 минуты</b>.
+            <b>Условия беседы:</b> доступно <b>1 раз за ТО</b> для каждого игрока. Требуется реклама Adsgram (блок <code>62767</code> с кликом, перерыв 3 мин) либо безлимитный <b>⚡ MGRAM</b> (пауза 2 сек).
             <div id="pt_cd_note" style="margin-top:4px;font-weight:700;${cdLeft > 0 ? "" : "display:none"}">
-              ⏳ До следующего вызова рекламы осталось: <span id="pt_cd_val">${fmtMmSs(cdLeft)}</span>
+              ⏳ Перерыв Adsgram: <span id="pt_cd_val">${fmtMmSs(cdLeft)}</span> (⚡ MGRAM доступен без перерыва!)
             </div>
           </div>
 
@@ -383,9 +383,14 @@ export function openPlayerTalkModal(opts: {
 
           <div class="row sp" style="margin-top:14px;gap:8px;flex-wrap:wrap">
             <button type="button" class="btn alt" id="pt_cancel">Отмена</button>
-            <button type="button" class="btn" id="pt_submit" ${cdLeft > 0 ? "disabled" : ""}>
-              ${cdLeft > 0 ? `⏳ Перерыв (${fmtMmSs(cdLeft)})` : "📺 Реклама #62767 (с кликом) и поговорить"}
-            </button>
+            <div class="row" style="gap:8px;flex-wrap:wrap">
+              <button type="button" class="btn" id="pt_submit" ${cdLeft > 0 ? "disabled" : ""}>
+                ${cdLeft > 0 ? `⏳ Перерыв (${fmtMmSs(cdLeft)})` : "📺 Реклама #62767 (с кликом)"}
+              </button>
+              <button type="button" class="btn mgram-btn" id="pt_submit_mgram" data-mgram-btn="1">
+                ⚡ MGRAM и поговорить
+              </button>
+            </div>
           </div>
         `
         }
@@ -419,6 +424,7 @@ export function openPlayerTalkModal(opts: {
       });
 
       const submitBtn = mEl.querySelector("#pt_submit") as HTMLButtonElement | null;
+      const submitMgramBtn = mEl.querySelector("#pt_submit_mgram") as HTMLButtonElement | null;
       const cdNote = mEl.querySelector("#pt_cd_note") as HTMLElement | null;
       const cdVal = mEl.querySelector("#pt_cd_val") as HTMLElement | null;
 
@@ -440,10 +446,87 @@ export function openPlayerTalkModal(opts: {
           if (cdNote) cdNote.style.display = "none";
           if (submitBtn && !submitBtn.dataset.busy && !submitBtn.dataset.finished) {
             submitBtn.disabled = false;
-            submitBtn.textContent = "📺 Реклама #62767 (с кликом) и поговорить";
+            submitBtn.textContent = "📺 Реклама #62767 (с кликом)";
           }
         }
       }, 1000);
+
+      if (submitMgramBtn) {
+        submitMgramBtn.onclick = async () => {
+          const message = String(msgEl?.value || "").trim();
+          if (message.length < 4) {
+            return toast("Напишите хотя бы короткую фразу для игрока", true);
+          }
+          const ext = (window as any).__RPL_EXT__;
+          if (!ext?.runMgramBlock) {
+            return toast("Модуль MGRAM ещё не загружен", true);
+          }
+          submitMgramBtn.disabled = true;
+          submitMgramBtn.dataset.busy = "1";
+          submitMgramBtn.textContent = "⏳ MGRAM…";
+          const adRes = await ext.runMgramBlock(
+            "player_talk",
+            `MGRAM · Разговор с игроком ${p.name}`,
+            "Безлимитный разговор с игроком через MGRAM (пауза 2 сек).",
+            { teamId: tid }
+          );
+          if (!adRes || !adRes.adProof) {
+            delete submitMgramBtn.dataset.busy;
+            submitMgramBtn.disabled = false;
+            submitMgramBtn.textContent = "⚡ MGRAM и поговорить";
+            ext?.startMgramCooldownTick?.();
+            return;
+          }
+          submitMgramBtn.textContent = "💬 Отправка разговора…";
+          try {
+            const resp = await api("/club/player-talk", {
+              ...(tid ? { teamId: tid } : {}),
+              playerId: p.id,
+              topic: selectedTopic,
+              message,
+              adProof: adRes.adProof,
+            });
+            delete submitMgramBtn.dataset.busy;
+            submitMgramBtn.dataset.mgramLocked = "1";
+            submitMgramBtn.textContent = "✓ Разговор проведён";
+            if (submitBtn) {
+              submitBtn.dataset.finished = "1";
+              submitBtn.disabled = true;
+              submitBtn.textContent = "✓ Разговор проведён";
+            }
+            const resBox = mEl.querySelector("#pt_result_area") as HTMLElement | null;
+            const outCls = resp?.outcomeType === "tense" ? "tense" : (resp?.outcomeType === "mixed" ? "mixed" : "");
+            if (resBox) {
+              resBox.innerHTML = `
+                <div class="pm-reply-box ${outCls}">
+                  <div style="font-weight:700;font-size:13.5px;margin-bottom:6px">${e(resp.outcomeLabel || "Разговор состоялся")}</div>
+                  <div style="font-size:13.5px;color:#0f172a;line-height:1.5">«${e(resp.reply || "")}»</div>
+                  <div class="row" style="gap:8px;margin-top:10px;align-items:center;flex-wrap:wrap">
+                    <span class="small muted">Настроение:</span>
+                    ${renderMoodBadgeHtml(resp.moodBefore, { compact: true })}
+                    <span class="small muted">→</span>
+                    ${renderMoodBadgeHtml(resp.moodAfter, { compact: true })}
+                  </div>
+                </div>
+              `;
+            }
+            const cancelBtnEl = mEl.querySelector("#pt_cancel") as HTMLButtonElement | null;
+            if (cancelBtnEl) {
+              cancelBtnEl.className = "btn";
+              cancelBtnEl.textContent = "Готово";
+            }
+            toast("Разговор с игроком завершён!");
+            if (typeof opts.onDone === "function") opts.onDone(resp);
+          } catch (err: any) {
+            delete submitMgramBtn.dataset.busy;
+            submitMgramBtn.disabled = false;
+            submitMgramBtn.textContent = "⚡ MGRAM и поговорить";
+            toast(err?.message || "Не удалось провести разговор через MGRAM", true);
+          }
+          ext?.startMgramCooldownTick?.();
+        };
+      }
+      (window as any).__RPL_EXT__?.startMgramCooldownTick?.();
 
       if (submitBtn) {
         submitBtn.onclick = async () => {

@@ -5516,10 +5516,11 @@ function paintMatch() {
           <h4 style="margin:0;font-size:14px">Задать вопрос лучшему игроку матча (как журналист)</h4>
           <span class="tag" id="iq_quota_badge">Осталось вопросов: ${Math.max(0, Number(M.interviewQuota?.remaining ?? 3))} из ${Number(M.interviewQuota?.limit ?? 3)}</span>
         </div>
-        <div class="small muted" style="margin-bottom:8px">Можно задать до 3 вопросов за матч. Каждый вопрос — 1 просмотренная реклама Adsgram (перерыв между рекламами — 2 мин).</div>
-        <div class="row">
+        <div class="small muted" style="margin-bottom:8px">Можно задать до 3 вопросов за матч. Каждый вопрос — 1 просмотр Adsgram (перерыв 2 мин) или без ограничений через MGRAM (перерыв 2 сек).</div>
+        <div class="row" style="gap:8px;flex-wrap:wrap">
           <input id="iq" placeholder="Например: Что почувствовали в момент решающего эпизода?" style="flex:1;min-width:240px" ${(M.interviewQuota?.remaining ?? 3) <= 0 ? 'disabled' : ''}>
           <button class="btn" id="iask" style="font-variant-numeric:tabular-nums" ${(M.interviewQuota?.remaining ?? 3) <= 0 ? 'disabled' : ''}>${(M.interviewQuota?.remaining ?? 3) <= 0 ? 'Лимит вопросов (3/3)' : 'Спросить игрока'}</button>
+          <button type="button" class="btn mgram-btn" id="iask_mgram" data-mgram-btn="1" ${(M.interviewQuota?.remaining ?? 3) <= 0 ? 'disabled data-mgram-locked="1"' : ''} style="font-variant-numeric:tabular-nums">${(M.interviewQuota?.remaining ?? 3) <= 0 ? 'Лимит (3/3)' : '⚡ MGRAM'}</button>
         </div>
         <div id="ians" style="margin-top:12px">
           ${Array.isArray(M.interviewQuota?.history) ? M.interviewQuota.history.map((item) => `
@@ -5542,11 +5543,19 @@ function paintMatch() {
     const syncInterviewCooldownUi = () => {
       if (window.__ivCdTimer) { clearInterval(window.__ivCdTimer); window.__ivCdTimer = null; }
       const btn = $('#iask');
-      if (!btn) return;
+      const mgBtn = $('#iask_mgram');
+      if (!btn && !mgBtn) return;
       const remQ = Number(M.interviewQuota?.remaining ?? 3);
       if (remQ <= 0) {
-        btn.disabled = true;
-        btn.textContent = 'Лимит вопросов (3/3)';
+        if (btn) {
+          btn.disabled = true;
+          btn.textContent = 'Лимит вопросов (3/3)';
+        }
+        if (mgBtn) {
+          mgBtn.disabled = true;
+          mgBtn.dataset.mgramLocked = '1';
+          mgBtn.textContent = 'Лимит (3/3)';
+        }
         return;
       }
       const target = Number(M.interviewQuota?.nextAvailableAt || 0) ||
@@ -5644,6 +5653,75 @@ function paintMatch() {
         }
       }
     };
+    }
+    const iaskMgramEl = $('#iask_mgram');
+    if (iaskMgramEl) {
+      window.__RPL_EXT__?.startMgramCooldownTick?.();
+      iaskMgramEl.onclick = async () => {
+        const qState = M.interviewQuota || { used: 0, limit: 3, remaining: 3, history: [] };
+        if (Number(qState.remaining ?? 3) <= 0) {
+          toast('Вы уже задали максимальное количество вопросов для этого матча (3/3).', true);
+          return;
+        }
+        const q = $('#iq').value.trim().replace(/\s+/g, ' ');
+        const btn = $('#iask_mgram');
+        btn.disabled = true;
+        btn.dataset.busy = '1';
+        try {
+          const ext = await ensureExt();
+          const adRes = await ext.runMgramBlock(
+            'interview_ask',
+            `MGRAM · Вопрос игроку: ${p.name}`,
+            'Выполните быстрое задание MGRAM (без лимитов, пауза 2 сек), затем ваш вопрос будет передан игроку в микст-зону.'
+          );
+          if (!adRes) return;
+          const pendingEl = document.createElement('div');
+          pendingEl.className = 'qa';
+          pendingEl.textContent = 'Проверяем вопрос и передаём игроку…';
+          $('#ians').prepend(pendingEl);
+          const res = await api(`/match/${id}/interview`, { question: q, adProof: adRes.adProof });
+          const cleanAns = String(res.answer || '').replace(/^[«"'„“]+|[»"'”]+$/g, '').trim();
+          pendingEl.outerHTML = `
+          <div class="interview-card" style="margin-top:8px">
+            <p><b>❓ Вопрос журналиста:</b> ${e(res.question)}</p>
+            <div class="interview-quote"><b>🗣️ ${e(res.player)}:</b> «${e(cleanAns)}»</div>
+          </div>`;
+          $('#iq').value = '';
+          const newRem = Math.max(0, Number(res.remaining ?? (qState.remaining - 1)));
+          const newUsed = Number(res.used ?? (qState.used + 1));
+          const newLimit = Number(res.limit ?? 3);
+          M.interviewQuota = {
+            used: newUsed,
+            limit: newLimit,
+            remaining: newRem,
+            cooldownMs: qState.cooldownMs ?? 120000,
+            cooldownRemainingMs: Number(qState.cooldownRemainingMs || 0),
+            nextAvailableAt: qState.nextAvailableAt || null,
+            history: [{ question: res.question, answer: cleanAns, player: res.player }, ...(qState.history || [])]
+          };
+          const badge = $('#iq_quota_badge');
+          if (badge) badge.textContent = `Осталось вопросов: ${newRem} из ${newLimit}`;
+          if (newRem <= 0) {
+            $('#iq').disabled = true;
+            syncInterviewCooldownUi();
+          }
+        } catch (err) {
+          $('#ians').querySelectorAll('.qa').forEach((el) => el.remove());
+          const errBox = document.createElement('div');
+          errBox.className = 'warn';
+          errBox.style.marginTop = '8px';
+          errBox.textContent = err?.message || 'Ошибка отправки вопроса';
+          $('#ians').prepend(errBox);
+        } finally {
+          delete btn.dataset.busy;
+          if (Number(M.interviewQuota?.remaining ?? 3) > 0) {
+            btn.disabled = false;
+            window.__RPL_EXT__?.startMgramCooldownTick?.();
+          } else {
+            syncInterviewCooldownUi();
+          }
+        }
+      };
     }
   } else if (mtab === 'lineups') {
     const L = M.lineups;
@@ -6860,8 +6938,9 @@ function renderEuropeanTransferPanelHtml() {
             <label for="tr_loan_until" title="Расчёт по игровому времени">Аренда до (игр. время)</label>
             <input type="date" id="tr_loan_until" value="${defaultLoanUntil('loan')}">
           </div>
-          <div class="eur-tr-span-submit">
+          <div class="eur-tr-span-submit" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
             <button class="btn eur-tr-submit" id="tr_send">Отправить заявку админу</button>
+            <button type="button" class="btn mgram-btn" id="tr_send_mgram" data-mgram-btn="1">⚡ MGRAM</button>
           </div>
         </div>
 
@@ -6905,7 +6984,10 @@ function renderEuropeanTransferPanelHtml() {
         <textarea id="tr_batch_text" class="eur-tr-batch-text" rows="4" placeholder="Виктор Дьёкереш, ЦФ, 26, Швеция, Спортинг, 5M, покупка, 25% sell-on&#10;Арда Гюлер, АП, 21, Турция, Реал Мадрид, 2M, аренда с обязательным выкупом (условие: выход в топ-4), 30% sell-on&#10;Эндрик, ЦФ, 20, Бразилия, Реал Мадрид, 1.5M, аренда с выкупом, 15% sell-on"></textarea>
         <div class="row sp" style="margin-top:10px;align-items:center;flex-wrap:wrap;gap:8px">
           <span class="muted small">💡 Позиция: ВР, ЦЗ, ЛЗ, ПЗ, ОП, ЦП, АП, ЛВ, ПВ, ЦФ · Sell-on от 0% до 90%</span>
-          <button class="btn" id="tr_batch_send" style="background:#1d4ed8;color:#fff">Отправить весь список админу 🚀</button>
+          <div class="row" style="gap:8px;flex-wrap:wrap">
+            <button class="btn" id="tr_batch_send" style="background:#1d4ed8;color:#fff">Отправить весь список админу 🚀</button>
+            <button type="button" class="btn mgram-btn" id="tr_batch_send_mgram" data-mgram-btn="1">⚡ Через MGRAM</button>
+          </div>
         </div>
       </div>
 
@@ -7002,7 +7084,23 @@ function applyLastTransferAdCooldown(clubId) {
   }
 }
 
-async function ensureTransferAdProof(title, subtitle) {
+async function ensureTransferAdProof(title, subtitle, useMgram = false) {
+  if (useMgram) {
+    try {
+      const ext = await ensureExt();
+      const opts = CLUB_TID ? { teamId: CLUB_TID } : undefined;
+      const mgRes = await ext.runMgramBlock(
+        'transfer_request',
+        `MGRAM · ${title}`,
+        subtitle || 'Выполните задание MGRAM (без ограничений и перерывов, пауза 2 сек) перед отправкой трансферной заявки.',
+        opts
+      );
+      return mgRes?.adProof || null;
+    } catch (err) {
+      toast(err?.message || 'Не удалось запустить MGRAM', true);
+      return null;
+    }
+  }
   if (!subtitle) {
     const blkId = S.st?.settings?.adsgramBlocks?.transfer_request || 'int-62816';
     subtitle = `Просмотрите короткую рекламу Adsgram (${blkId}) перед отправкой трансферной заявки.`;
@@ -7187,111 +7285,140 @@ function setupEuropeanTransferHandlers(app, refreshFn) {
   bindFeeWidget(app, '#tr_fee', '#tr_fee_hint');
   bindFeeWidget(app, '#tr_buyout_fee', '#tr_buyout_hint');
 
-  const btnSend = $('#tr_send');
-  if (btnSend) {
-    btnSend.onclick = async () => {
-      const pName = $('#tr_name')?.value?.trim();
-      const pPos = $('#tr_pos')?.value?.trim();
-      const pAgeRaw = $('#tr_age')?.value?.trim();
-      const pAge = pAgeRaw ? Number(pAgeRaw) : 0;
-      const pCountry = $('#tr_country')?.value?.trim();
-      const pClub = $('#tr_club')?.value?.trim();
-      const feeRaw = $('#tr_fee')?.value?.trim() || '';
-      const feeMln = parseFeeToMillions(feeRaw);
-      if (!feeRaw || !Number.isFinite(feeMln)) return toast('Укажите сумму сделки (например: 1 = €1 000 000, или 0)');
-      const feeVal = formatFeeMillions(feeMln);
-      const trType = $('#tr_type')?.value || 'transfer';
-      const isMand = $('#tr_mandatory_rpl')?.checked || trType === 'loan_mandatory_rpl';
-      let buyoutFeeVal;
-      if (isMand) {
-        const bRaw = $('#tr_buyout_fee')?.value?.trim() || '';
-        if (!bRaw) buyoutFeeVal = feeVal;
-        else {
-          const bMln = parseFeeToMillions(bRaw);
-          if (!Number.isFinite(bMln)) return toast('Укажите корректную сумму выкупа (например: 1 = €1 000 000)');
-          buyoutFeeVal = formatFeeMillions(bMln);
-        }
+  const submitEuroSingle = async (btnEl, useMgram) => {
+    const pName = $('#tr_name')?.value?.trim();
+    const pPos = $('#tr_pos')?.value?.trim();
+    const pAgeRaw = $('#tr_age')?.value?.trim();
+    const pAge = pAgeRaw ? Number(pAgeRaw) : 0;
+    const pCountry = $('#tr_country')?.value?.trim();
+    const pClub = $('#tr_club')?.value?.trim();
+    const feeRaw = $('#tr_fee')?.value?.trim() || '';
+    const feeMln = parseFeeToMillions(feeRaw);
+    if (!feeRaw || !Number.isFinite(feeMln)) return toast('Укажите сумму сделки (например: 1 = €1 000 000, или 0)');
+    const feeVal = formatFeeMillions(feeMln);
+    const trType = $('#tr_type')?.value || 'transfer';
+    const isMand = $('#tr_mandatory_rpl')?.checked || trType === 'loan_mandatory_rpl';
+    let buyoutFeeVal;
+    if (isMand) {
+      const bRaw = $('#tr_buyout_fee')?.value?.trim() || '';
+      if (!bRaw) buyoutFeeVal = feeVal;
+      else {
+        const bMln = parseFeeToMillions(bRaw);
+        if (!Number.isFinite(bMln)) return toast('Укажите корректную сумму выкупа (например: 1 = €1 000 000)');
+        buyoutFeeVal = formatFeeMillions(bMln);
       }
-      const loanCondVal = isMand ? ($('#tr_condition')?.value?.trim() || 'Сохранение прописки в РПЛ') : undefined;
-      let sellOnVal = Number($('#tr_sell_on')?.value || 0);
-      if (sellOnVal > 90) {
-        toast('Максимальный процент перепродажи — 90%');
-        sellOnVal = 90;
-        $('#tr_sell_on').value = 90;
-      }
-      if (sellOnVal < 0) sellOnVal = 0;
+    }
+    const loanCondVal = isMand ? ($('#tr_condition')?.value?.trim() || 'Сохранение прописки в РПЛ') : undefined;
+    let sellOnVal = Number($('#tr_sell_on')?.value || 0);
+    if (sellOnVal > 90) {
+      toast('Максимальный процент перепродажи — 90%');
+      sellOnVal = 90;
+      $('#tr_sell_on').value = 90;
+    }
+    if (sellOnVal < 0) sellOnVal = 0;
 
-      if (!pName) return toast('Укажите ФИО игрока');
-      if (!pPos) return toast('Укажите позицию игрока');
-      if (!pAge || pAge < 14 || pAge > 45) return toast('Укажите корректный возраст игрока (от 14 до 45 лет)');
-      if (!pCountry) return toast('Укажите страну игрока');
-      if (!pClub) return toast('Укажите текущий клуб игрока');
-      btnSend.disabled = true;
-      const adProof = await ensureTransferAdProof(`Заявка на трансфер: ${pName}`);
-      if (!adProof) {
+    if (!pName) return toast('Укажите ФИО игрока');
+    if (!pPos) return toast('Укажите позицию игрока');
+    if (!pAge || pAge < 14 || pAge > 45) return toast('Укажите корректный возраст игрока (от 14 до 45 лет)');
+    if (!pCountry) return toast('Укажите страну игрока');
+    if (!pClub) return toast('Укажите текущий клуб игрока');
+    const origText = btnEl.textContent;
+    btnEl.disabled = true;
+    if (useMgram) btnEl.dataset.busy = '1';
+    const adProof = await ensureTransferAdProof(`Заявка на трансфер: ${pName}`, undefined, useMgram);
+    if (!adProof) {
+      if (useMgram) {
+        delete btnEl.dataset.busy;
+        btnEl.disabled = false;
+        window.__RPL_EXT__?.startMgramCooldownTick?.();
+      } else {
         if (getTransferCooldownLeftMs() > 0) syncTransferCooldownUi();
-        else btnSend.disabled = false;
-        return;
+        else btnEl.disabled = false;
       }
-      btnSend.textContent = 'Нейросеть обрабатывает…';
-      const isLnReq = isMand || trType === 'loan';
-      const loanUntilVal = isLnReq ? ($('#tr_loan_until')?.value?.trim() || defaultLoanUntil(trType)) : undefined;
-      const r = await act(() => api('/club/transfer-request', withT({
-        playerName: pName,
-        pos: pPos,
-        age: pAge,
-        nationality: pCountry,
-        fromClub: pClub,
-        fee: feeVal,
-        transferType: trType,
-        loanUntil: loanUntilVal,
-        mandatoryBuyout: isMand,
-        buyoutFee: buyoutFeeVal,
-        loanCondition: loanCondVal,
-        sellOnPercent: sellOnVal,
-        adProof
-      })), 'Заявка отправлена админу на проверку');
-      if (r) {
+      return;
+    }
+    btnEl.textContent = 'Нейросеть обрабатывает…';
+    const isLnReq = isMand || trType === 'loan';
+    const loanUntilVal = isLnReq ? ($('#tr_loan_until')?.value?.trim() || defaultLoanUntil(trType)) : undefined;
+    const r = await act(() => api('/club/transfer-request', withT({
+      playerName: pName,
+      pos: pPos,
+      age: pAge,
+      nationality: pCountry,
+      fromClub: pClub,
+      fee: feeVal,
+      transferType: trType,
+      loanUntil: loanUntilVal,
+      mandatoryBuyout: isMand,
+      buyoutFee: buyoutFeeVal,
+      loanCondition: loanCondVal,
+      sellOnPercent: sellOnVal,
+      adProof
+    })), 'Заявка отправлена админу на проверку');
+    if (useMgram) delete btnEl.dataset.busy;
+    if (r) {
+      if (!useMgram) {
         if (r.transferCooldown) setTransferCooldown(CLUB_TID, r.transferCooldown);
         else applyLastTransferAdCooldown(CLUB_TID);
-        refreshFn();
-      } else {
-        btnSend.disabled = false;
-        btnSend.textContent = 'Отправить заявку админу';
-        applyLastTransferAdCooldown(CLUB_TID);
       }
-    };
-  }
+      refreshFn();
+    } else {
+      btnEl.disabled = false;
+      btnEl.textContent = origText;
+      if (useMgram) window.__RPL_EXT__?.startMgramCooldownTick?.();
+      else applyLastTransferAdCooldown(CLUB_TID);
+    }
+  };
+
+  const btnSend = $('#tr_send');
+  if (btnSend) btnSend.onclick = () => submitEuroSingle(btnSend, false);
+  const btnSendMgram = $('#tr_send_mgram');
+  if (btnSendMgram) btnSendMgram.onclick = () => submitEuroSingle(btnSendMgram, true);
+
+  const submitEuroBatch = async (btnEl, useMgram) => {
+    const textVal = $('#tr_batch_text')?.value?.trim();
+    if (!textVal) return toast('Введите хотя бы одного игрока в список');
+    const origText = btnEl.textContent;
+    btnEl.disabled = true;
+    if (useMgram) btnEl.dataset.busy = '1';
+    const adProof = await ensureTransferAdProof('Заявки на трансферы из Европы (список)', undefined, useMgram);
+    if (!adProof) {
+      if (useMgram) {
+        delete btnEl.dataset.busy;
+        btnEl.disabled = false;
+        window.__RPL_EXT__?.startMgramCooldownTick?.();
+      } else {
+        if (getTransferCooldownLeftMs() > 0) syncTransferCooldownUi();
+        else btnEl.disabled = false;
+      }
+      return;
+    }
+    btnEl.textContent = 'Нейросеть обрабатывает список игроков…';
+    const r = await act(() => api('/club/transfer-request', withT({
+      text: textVal,
+      adProof
+    })), 'Список заявок отправлен админу');
+    if (useMgram) delete btnEl.dataset.busy;
+    if (r) {
+      if (!useMgram) {
+        if (r.transferCooldown) setTransferCooldown(CLUB_TID, r.transferCooldown);
+        else applyLastTransferAdCooldown(CLUB_TID);
+      }
+      refreshFn();
+    } else {
+      btnEl.disabled = false;
+      btnEl.textContent = origText;
+      if (useMgram) window.__RPL_EXT__?.startMgramCooldownTick?.();
+      else applyLastTransferAdCooldown(CLUB_TID);
+    }
+  };
 
   const btnBatchSend = $('#tr_batch_send');
-  if (btnBatchSend) {
-    btnBatchSend.onclick = async () => {
-      const textVal = $('#tr_batch_text')?.value?.trim();
-      if (!textVal) return toast('Введите хотя бы одного игрока в список');
-      btnBatchSend.disabled = true;
-      const adProof = await ensureTransferAdProof('Заявки на трансферы из Европы (список)');
-      if (!adProof) {
-        if (getTransferCooldownLeftMs() > 0) syncTransferCooldownUi();
-        else btnBatchSend.disabled = false;
-        return;
-      }
-      btnBatchSend.textContent = 'Нейросеть обрабатывает список игроков…';
-      const r = await act(() => api('/club/transfer-request', withT({
-        text: textVal,
-        adProof
-      })), 'Список заявок отправлен админу');
-      if (r) {
-        if (r.transferCooldown) setTransferCooldown(CLUB_TID, r.transferCooldown);
-        else applyLastTransferAdCooldown(CLUB_TID);
-        refreshFn();
-      } else {
-        btnBatchSend.disabled = false;
-        btnBatchSend.textContent = 'Отправить весь список админу 🚀';
-        applyLastTransferAdCooldown(CLUB_TID);
-      }
-    };
-  }
+  if (btnBatchSend) btnBatchSend.onclick = () => submitEuroBatch(btnBatchSend, false);
+  const btnBatchSendMgram = $('#tr_batch_send_mgram');
+  if (btnBatchSendMgram) btnBatchSendMgram.onclick = () => submitEuroBatch(btnBatchSendMgram, true);
   syncTransferCooldownUi();
+  window.__RPL_EXT__?.startMgramCooldownTick?.();
 }
 
 /* ───────── Статистика команды и игроков (месяц, сезон, всё время) ───────── */
@@ -9745,7 +9872,9 @@ async function pgClub(app) {
           <div style="height:10px;background:#e2e8f0;border-radius:6px;margin:6px 0;overflow:hidden"><div style="height:100%;width:${ntPct}%;background:${ntAds.ready ? '#16a34a' : '#2563eb'}"></div></div>
           <div class="row" style="gap:8px;flex-wrap:wrap">
             <button type="button" class="btn sm" data-nt-watch="nt_friendly_a" ${ntBlkA.disabled ? 'disabled' : ''} style="font-variant-numeric:tabular-nums">▶ Смотреть рекламу (1) · ${ntBlkA.dailyUsed}/${ntBlkA.dailyLimit}${ntBlkA.inCd ? ` (<span data-nt-cd="${ntBlkA.cdTarget}">${ntFmtCd(ntBlkA.cdTarget - nowFr)}</span>)` : ntBlkA.limitReached ? ' (лимит)' : ''}</button>
+            <button type="button" class="btn sm mgram-btn" data-nt-mgram="nt_friendly_a" data-mgram-btn="1" style="font-variant-numeric:tabular-nums">⚡ MGRAM (1)</button>
             <button type="button" class="btn sm alt" data-nt-watch="nt_friendly_b" ${ntBlkB.disabled ? 'disabled' : ''} style="font-variant-numeric:tabular-nums">▶ Смотреть рекламу (2) · ${ntBlkB.dailyUsed}/${ntBlkB.dailyLimit}${ntBlkB.inCd ? ` (<span data-nt-cd="${ntBlkB.cdTarget}">${ntFmtCd(ntBlkB.cdTarget - nowFr)}</span>)` : ntBlkB.limitReached ? ' (лимит)' : ''}</button>
+            <button type="button" class="btn sm mgram-btn" data-nt-mgram="nt_friendly_b" data-mgram-btn="1" style="font-variant-numeric:tabular-nums">⚡ MGRAM (2)</button>
           </div>
           ${ntAllLimited ? '<div class="small" style="margin-top:6px;color:#991b1b">Дневной лимит обоих блоков исчерпан (30/30 на каждый) — продолжите позже.</div>' : ''}
           ${ntOneLimited ? '<div class="small" style="margin-top:6px;color:#92400e">Лимит одного из блоков на сегодня исчерпан — можно продолжать смотреть второй блок.</div>' : ''}
@@ -9828,7 +9957,10 @@ async function pgClub(app) {
         ${renderFriendlyRulesControlsHtml('intra', { formatLabel: 'Формат спарринга (таймы и длительность)', subsAutoLabel: 'По тексту заметки (по умолчанию 5 / 3 окна)' })}
         <label class="small" style="display:block;margin-top:8px">Заметка к спаррингу (необязательно)<br><textarea id="intra_cond" rows="2" maxlength="500" style="width:100%;max-width:560px" placeholder="Например: Двусторонка 11 на 11: проверка резерва, неограниченное количество замен"></textarea></label>
         <div id="intra_ad_quota" class="small" style="margin-top:6px;color:var(--deep);font-weight:600"></div>
-        <button type="button" class="btn" id="intra_send" ${(intraReady && !frInCd) ? '' : 'disabled'} style="margin-top:8px;font-variant-numeric:tabular-nums">${frInCd ? `<span data-fr-cd="${frCdTarget}">Перерыв ${fmtFrCd(frCdTarget - nowFr)}</span>` : '⚽ Подать заявку на спарринг (большая реклама + клик)'}</button>` : '<div class="muted small">Ближайших пауз на сборные в календаре нет — назначить спарринг можно только во время паузы на сборные.</div>'}
+        <div class="row" style="gap:8px;flex-wrap:wrap;margin-top:8px">
+          <button type="button" class="btn" id="intra_send" ${(intraReady && !frInCd) ? '' : 'disabled'} style="font-variant-numeric:tabular-nums">${frInCd ? `<span data-fr-cd="${frCdTarget}">Перерыв ${fmtFrCd(frCdTarget - nowFr)}</span>` : '⚽ Подать заявку на спарринг (большая реклама + клик)'}</button>
+          <button type="button" class="btn mgram-btn" id="intra_send_mgram" ${intraReady ? 'data-mgram-btn="1"' : 'disabled data-mgram-locked="1"'}>⚡ MGRAM (без лимитов)</button>
+        </div>` : '<div class="muted small">Ближайших пауз на сборные в календаре нет — назначить спарринг можно только во время паузы на сборные.</div>'}
       </div>`;
     cb.innerHTML = `
       ${intraPanel}
@@ -9846,8 +9978,9 @@ async function pgClub(app) {
             <div class="small" style="margin:4px 0">💶 Бюджет матча: <b>${e(r.formattedBudget)}</b> (получит ваш клуб)</div>
             <div class="small">Условия: ${e(r.conditions)}</div>
             ${(r.matchFormatInfo || r.subRules || r.varInfo || r.tieBreakerInfo) ? `<div class="small" style="margin-top:3px">⏱ Формат: <b>${e((r.matchFormatInfo || resolveClientMatchFormat(r)).label)}</b> · 🔄 Замены: <b>${e((r.subRules || resolveClientMatchSubRules(r)).label)}</b> · ⚖️ При ничьей: <b>${e((r.tieBreakerInfo || resolveClientTieBreakerRule(r)).shortLabel)}</b> · 📺 VAR: <b>${e((r.varInfo || resolveClientVarRule(r)).shortLabel)}</b></div>` : ''}
-            <div class="row" style="gap:8px;margin-top:8px">
+            <div class="row" style="gap:8px;margin-top:8px;flex-wrap:wrap">
               <button class="btn" data-fr-ok="${r.id}" ${frInCd ? 'disabled' : ''} style="font-variant-numeric:tabular-nums">${frInCd ? `<span data-fr-cd="${frCdTarget}">Перерыв ${fmtFrCd(frCdTarget - nowFr)}</span>` : 'Принять'}</button>
+              <button type="button" class="btn mgram-btn" data-fr-ok-mgram="${r.id}" data-mgram-btn="1">⚡ MGRAM (принять)</button>
               <button class="btn sm" data-fr-no="${r.id}">Отклонить</button>
             </div>
           </div>`).join('') : '<div class="muted small" style="margin-top:8px">Входящих приглашений нет.</div>'}
@@ -9904,7 +10037,10 @@ async function pgClub(app) {
         </div>
         <div id="fr_route" class="muted small" style="margin-top:8px">Выберите соперника — покажу, кто должен согласовать матч.</div>
         <div id="fr_ad_quota" class="small" style="margin-top:6px;color:var(--deep);font-weight:600"></div>
-        <button class="btn" id="fr_send" ${frInCd ? 'disabled' : ''} style="margin-top:10px;font-variant-numeric:tabular-nums">${frInCd ? `<span data-fr-cd="${frCdTarget}">Перерыв ${fmtFrCd(frCdTarget - Date.now())}</span>` : 'Подать заявку (большая реклама + клик)'}</button>` : '<div class="muted small">Ближайших пауз на сборные в календаре нет.</div>'}
+        <div class="row" style="gap:8px;flex-wrap:wrap;margin-top:10px">
+          <button class="btn" id="fr_send" ${frInCd ? 'disabled' : ''} style="font-variant-numeric:tabular-nums">${frInCd ? `<span data-fr-cd="${frCdTarget}">Перерыв ${fmtFrCd(frCdTarget - Date.now())}</span>` : 'Подать заявку (большая реклама + клик)'}</button>
+          <button type="button" class="btn mgram-btn" id="fr_send_mgram" data-mgram-btn="1">⚡ MGRAM (без лимитов)</button>
+        </div>` : '<div class="muted small">Ближайших пауз на сборные в календаре нет.</div>'}
       </div>
       <div class="panel" style="margin-top:12px">
         <h3 style="margin:0">Мои заявки</h3>
@@ -9971,6 +10107,30 @@ async function pgClub(app) {
           if (document.body.contains(b)) b.disabled = false;
         }
       });
+      ntBox.querySelectorAll('[data-nt-mgram]').forEach(b => b.onclick = async () => {
+        if (b.disabled) return;
+        b.disabled = true;
+        b.dataset.busy = '1';
+        try {
+          const blockKey = b.dataset.ntMgram;
+          const ext = await ensureExt();
+          const adRes = await ext.runMgramBlock(
+            blockKey,
+            'MGRAM · Матч со сборной России',
+            'Выполните задание MGRAM (без лимитов, пауза 2 сек) — просмотр сразу зачислится на счёт клуба.',
+            { teamId: CLUB_TID }
+          );
+          if (!adRes) return;
+          const r = await act(() => api('/club/friendly/national/ad-credit', withT({ blockKey, adProof: adRes.adProof })), 'Просмотр засчитан (MGRAM)');
+          pgClub(app);
+        } finally {
+          delete b.dataset.busy;
+          if (document.body.contains(b)) {
+            b.disabled = false;
+            window.__RPL_EXT__?.startMgramCooldownTick?.();
+          }
+        }
+      });
       if (q('#nt_team')) {
         const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/Moscow' });
         q('#nt_real_date').value = today;
@@ -10033,6 +10193,29 @@ async function pgClub(app) {
         if (r) pgClub(app);
       } finally {
         if (document.body.contains(b)) b.disabled = false;
+      }
+    });
+    cb.querySelectorAll('[data-fr-ok-mgram]').forEach(b => b.onclick = async () => {
+      if (b.disabled) return;
+      b.disabled = true;
+      b.dataset.busy = '1';
+      try {
+        const ext = await ensureExt();
+        const adRes = await ext.runMgramBlock(
+          'friendly_accept',
+          'MGRAM · Принятие товарищеского матча',
+          'Выполните задание MGRAM (без перерывов и ограничений, пауза 2 сек) для подтверждения участия.',
+          { teamId: CLUB_TID }
+        );
+        if (!adRes) return;
+        const r = await act(() => api('/club/friendly/respond', withT({ requestId: b.dataset.frOkMgram, action: 'approve', adProof: adRes.adProof })), 'Приглашение принято (MGRAM)');
+        if (r) pgClub(app);
+      } finally {
+        delete b.dataset.busy;
+        if (document.body.contains(b)) {
+          b.disabled = false;
+          window.__RPL_EXT__?.startMgramCooldownTick?.();
+        }
       }
     });
     cb.querySelectorAll('[data-fr-no]').forEach(b => b.onclick = async () => { const r = await act(() => api('/club/friendly/respond', withT({ requestId: b.dataset.frNo, action: 'reject' })), 'Приглашение отклонено'); if (r) pgClub(app); });
@@ -10113,6 +10296,43 @@ async function pgClub(app) {
           if (document.body.contains(intraBtn)) intraBtn.disabled = false;
         }
       };
+      if (iq('#intra_send_mgram')) iq('#intra_send_mgram').onclick = async () => {
+        const intraMgBtn = iq('#intra_send_mgram');
+        if (!intraMgBtn || intraMgBtn.disabled) return;
+        intraMgBtn.disabled = true;
+        intraMgBtn.dataset.busy = '1';
+        try {
+          const ext = await ensureExt();
+          const adRes = await ext.runMgramBlock(
+            'friendly_request',
+            'MGRAM · Заявка на внутрикомандный спарринг',
+            'Выполните задание MGRAM (без лимитов по заявкам и без 2-минутного перерыва, пауза 2 сек).',
+            { teamId: CLUB_TID }
+          );
+          if (!adRes) return;
+          const r = await act(() => api('/club/friendly/intra/request', withT({
+            homeLabel: iq('#intra_home_lbl')?.value,
+            awayLabel: iq('#intra_away_lbl')?.value,
+            venue: iq('#intra_venue')?.value || 'home',
+            neutralStadium: iq('#intra_nst')?.value,
+            neutralCity: iq('#intra_nct')?.value,
+            gameDate: iq('#intra_date')?.value,
+            gameTime: iq('#intra_time')?.value,
+            realDate: iq('#intra_real_date')?.value,
+            realTime: iq('#intra_real_time')?.value,
+            ...readFriendlyRulesPayload(intraBox, 'intra'),
+            conditions: iq('#intra_cond')?.value,
+            adProof: adRes.adProof
+          })), d => d?.message || 'Заявка на спарринг отправлена администратору (MGRAM)');
+          if (r) pgClub(app);
+        } finally {
+          delete intraMgBtn.dataset.busy;
+          if (document.body.contains(intraMgBtn)) {
+            intraMgBtn.disabled = !intraReady;
+            window.__RPL_EXT__?.startMgramCooldownTick?.();
+          }
+        }
+      };
     }
     if ($('#fr_send')) {
       const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/Moscow' });
@@ -10179,7 +10399,47 @@ async function pgClub(app) {
           if (document.body.contains(frSendBtn)) frSendBtn.disabled = false;
         }
       };
+      const frSendMgramBtn = $('#fr_send_mgram');
+      if (frSendMgramBtn) frSendMgramBtn.onclick = async () => {
+        if (frSendMgramBtn.disabled) return;
+        frSendMgramBtn.disabled = true;
+        frSendMgramBtn.dataset.busy = '1';
+        try {
+          const ext = await ensureExt();
+          const adRes = await ext.runMgramBlock(
+            'friendly_request',
+            'MGRAM · Заявка на товарищеский матч',
+            'Выполните задание MGRAM (без лимита за паузу и без 2-минутного перерыва, пауза 2 сек).',
+            { teamId: CLUB_TID }
+          );
+          if (!adRes) return;
+          const r = await act(() => api('/club/friendly/request', withT({
+            opponentId: $('#fr_opp').value,
+            venue: $('#fr_venue').value,
+            neutralStadium: $('#fr_nst').value,
+            neutralCity: $('#fr_nct').value,
+            gameDate: $('#fr_date').value,
+            gameTime: $('#fr_time').value,
+            realDate: $('#fr_real_date').value,
+            realTime: $('#fr_real_time').value,
+            date: $('#fr_date').value,
+            time: $('#fr_time').value,
+            ...readFriendlyRulesPayload(cb, 'fr'),
+            conditions: $('#fr_cond').value,
+            budget: +$('#fr_budget').value,
+            adProof: adRes.adProof
+          })), 'Заявка отправлена (MGRAM)');
+          if (r) pgClub(app);
+        } finally {
+          delete frSendMgramBtn.dataset.busy;
+          if (document.body.contains(frSendMgramBtn)) {
+            frSendMgramBtn.disabled = false;
+            window.__RPL_EXT__?.startMgramCooldownTick?.();
+          }
+        }
+      };
     }
+    window.__RPL_EXT__?.startMgramCooldownTick?.();
     return;
   }
 
@@ -10688,7 +10948,7 @@ async function pgClub(app) {
                 ${isAdmin ? `<td class="l muted small" style="white-space:normal;max-width:280px">${e(p.style || '')}</td>` : ''}
                 <td><div class="row" style="gap:5px;flex-wrap:nowrap">${wlBtn}${isPendingFa
                   ? '<span class="tag" style="background:#fef3c7;color:#92400e;font-weight:700">⏳ На одобрении у админа</span>'
-                  : `<button class="btn sm" data-fa-sign="${p.id}">Подписать в состав</button>`}</div></td>
+                  : `<button class="btn sm" data-fa-sign="${p.id}">Подписать в состав</button><button type="button" class="btn sm mgram-btn" data-fa-sign-mgram="${p.id}" data-mgram-btn="1">⚡ MGRAM</button>`}</div></td>
               </tr>`;
             }).join('')}
           </tbody></table>`;
@@ -10718,7 +10978,28 @@ async function pgClub(app) {
               applyLastTransferAdCooldown(c.team.id);
             }
           });
+          box.querySelectorAll('[data-fa-sign-mgram]').forEach(btn => btn.onclick = async () => {
+            btn.disabled = true;
+            btn.dataset.busy = '1';
+            const adProof = await ensureTransferAdProof('Заявка на подписание свободного агента', undefined, true);
+            if (!adProof) {
+              delete btn.dataset.busy;
+              btn.disabled = false;
+              window.__RPL_EXT__?.startMgramCooldownTick?.();
+              return;
+            }
+            const resSign = await act(() => api('/club/free-agent/sign', withT({ playerId: btn.dataset.faSignMgram, register: !!$('#fa_auto_reg')?.checked, adProof })));
+            delete btn.dataset.busy;
+            if (resSign) {
+              toast(resSign.message || 'Заявка отправлена админу на одобрение (MGRAM)');
+              pgClub(app);
+            } else {
+              btn.disabled = false;
+              window.__RPL_EXT__?.startMgramCooldownTick?.();
+            }
+          });
           syncTransferCooldownUi(c.team.id);
+          window.__RPL_EXT__?.startMgramCooldownTick?.();
         } catch (err) {
           box.innerHTML = `<div class="warn">${e(err.message || 'Ошибка загрузки')}</div>`;
         }
@@ -10900,8 +11181,9 @@ async function pgClub(app) {
               </div>
             </div>
           </div>
-          <div style="padding-top:19px">
+          <div style="padding-top:19px;display:flex;gap:8px;flex-wrap:wrap">
             <button class="btn" id="cl_tr_submit">Направить предложение</button>
+            <button type="button" class="btn mgram-btn" id="cl_tr_submit_mgram" data-mgram-btn="1">⚡ MGRAM</button>
           </div>
         </div>
 
@@ -11120,67 +11402,81 @@ async function pgClub(app) {
       };
     }
 
-    const btnSubmitOffer = $('#cl_tr_submit');
-    if (btnSubmitOffer) {
-      btnSubmitOffer.onclick = async () => {
-        if (!trSelectedPid) return toast('Сначала выберите игрока из списка подсказок');
-        const feeRaw = $('#cl_tr_fee')?.value?.trim() || '';
-        const feeMln = parseFeeToMillions(feeRaw);
-        if (!feeRaw || !Number.isFinite(feeMln)) return toast('Укажите сумму сделки (например: 1 = €1 000 000, или 0)');
-        const feeVal = formatFeeMillions(feeMln);
-        const typeVal = $('#cl_tr_type')?.value || 'transfer';
-        const swapPid = typeVal === 'exchange' ? $('#cl_tr_swap_pid')?.value : undefined;
-        const mandatoryBuyout = !!($('#cl_tr_mandatory_rpl')?.checked || typeVal === 'loan_mandatory_rpl');
-        let buyoutFee = feeVal;
-        if (mandatoryBuyout) {
-          const bRaw = $('#cl_tr_buyout_fee')?.value?.trim() || '';
-          const bMln = bRaw ? parseFeeToMillions(bRaw) : feeMln;
-          if (bRaw && !Number.isFinite(bMln)) return toast('Укажите корректную сумму выкупа (например: 1 = €1 000 000)');
-          buyoutFee = formatFeeMillions(bMln);
-        }
-        const loanCondition = $('#cl_tr_condition')?.value || 'Сохранение прописки в РПЛ';
-        let sellOnPercent = Number($('#cl_tr_sell_on')?.value || 0);
-        if (sellOnPercent > 90) {
-          toast('Максимальный процент перепродажи — 90%');
-          sellOnPercent = 90;
-          $('#cl_tr_sell_on').value = 90;
-        }
-        if (sellOnPercent < 0) sellOnPercent = 0;
+    const submitRplTransfer = async (btnEl, useMgram) => {
+      if (!trSelectedPid) return toast('Сначала выберите игрока из списка подсказок');
+      const feeRaw = $('#cl_tr_fee')?.value?.trim() || '';
+      const feeMln = parseFeeToMillions(feeRaw);
+      if (!feeRaw || !Number.isFinite(feeMln)) return toast('Укажите сумму сделки (например: 1 = €1 000 000, или 0)');
+      const feeVal = formatFeeMillions(feeMln);
+      const typeVal = $('#cl_tr_type')?.value || 'transfer';
+      const swapPid = typeVal === 'exchange' ? $('#cl_tr_swap_pid')?.value : undefined;
+      const mandatoryBuyout = !!($('#cl_tr_mandatory_rpl')?.checked || typeVal === 'loan_mandatory_rpl');
+      let buyoutFee = feeVal;
+      if (mandatoryBuyout) {
+        const bRaw = $('#cl_tr_buyout_fee')?.value?.trim() || '';
+        const bMln = bRaw ? parseFeeToMillions(bRaw) : feeMln;
+        if (bRaw && !Number.isFinite(bMln)) return toast('Укажите корректную сумму выкупа (например: 1 = €1 000 000)');
+        buyoutFee = formatFeeMillions(bMln);
+      }
+      const loanCondition = $('#cl_tr_condition')?.value || 'Сохранение прописки в РПЛ';
+      let sellOnPercent = Number($('#cl_tr_sell_on')?.value || 0);
+      if (sellOnPercent > 90) {
+        toast('Максимальный процент перепродажи — 90%');
+        sellOnPercent = 90;
+        $('#cl_tr_sell_on').value = 90;
+      }
+      if (sellOnPercent < 0) sellOnPercent = 0;
 
-        const isClLoan = typeVal.includes('loan') || mandatoryBuyout;
-        const clLoanUntil = isClLoan ? ($('#cl_tr_loan_until')?.value?.trim() || defaultLoanUntil(typeVal)) : undefined;
-        btnSubmitOffer.disabled = true;
-        const adProof = await ensureTransferAdProof('Заявка на трансфер');
-        if (!adProof) {
+      const isClLoan = typeVal.includes('loan') || mandatoryBuyout;
+      const clLoanUntil = isClLoan ? ($('#cl_tr_loan_until')?.value?.trim() || defaultLoanUntil(typeVal)) : undefined;
+      btnEl.disabled = true;
+      if (useMgram) btnEl.dataset.busy = '1';
+      const adProof = await ensureTransferAdProof('Заявка на трансфер', undefined, useMgram);
+      if (!adProof) {
+        if (useMgram) {
+          delete btnEl.dataset.busy;
+          btnEl.disabled = false;
+          window.__RPL_EXT__?.startMgramCooldownTick?.();
+        } else {
           if (getTransferCooldownLeftMs(c.team.id) > 0) syncTransferCooldownUi(c.team.id);
-          else btnSubmitOffer.disabled = false;
-          return;
+          else btnEl.disabled = false;
         }
-        const r = await act(() => api('/club/squad/add', withT({
-          playerId: trSelectedPid,
-          fee: feeVal,
-          transferType: typeVal,
-          loanUntil: clLoanUntil,
-          exchangePid: swapPid,
-          mandatoryBuyout,
-          buyoutFee,
-          loanCondition,
-          sellOnPercent,
-          adProof
-        })));
-        if (r) {
+        return;
+      }
+      const r = await act(() => api('/club/squad/add', withT({
+        playerId: trSelectedPid,
+        fee: feeVal,
+        transferType: typeVal,
+        loanUntil: clLoanUntil,
+        exchangePid: swapPid,
+        mandatoryBuyout,
+        buyoutFee,
+        loanCondition,
+        sellOnPercent,
+        adProof
+      })));
+      if (useMgram) delete btnEl.dataset.busy;
+      if (r) {
+        if (!useMgram) {
           if (r.transferCooldown) setTransferCooldown(c.team.id, r.transferCooldown);
           else applyLastTransferAdCooldown(c.team.id);
-          toast(r.message || 'Предложение направлено');
-          pgClub(app);
-        } else {
-          btnSubmitOffer.disabled = false;
-          applyLastTransferAdCooldown(c.team.id);
         }
-      };
-    }
+        toast(r.message || 'Предложение направлено');
+        pgClub(app);
+      } else {
+        btnEl.disabled = false;
+        if (useMgram) window.__RPL_EXT__?.startMgramCooldownTick?.();
+        else applyLastTransferAdCooldown(c.team.id);
+      }
+    };
+
+    const btnSubmitOffer = $('#cl_tr_submit');
+    if (btnSubmitOffer) btnSubmitOffer.onclick = () => submitRplTransfer(btnSubmitOffer, false);
+    const btnSubmitOfferMgram = $('#cl_tr_submit_mgram');
+    if (btnSubmitOfferMgram) btnSubmitOfferMgram.onclick = () => submitRplTransfer(btnSubmitOfferMgram, true);
 
     syncTransferCooldownUi(c.team.id);
+    window.__RPL_EXT__?.startMgramCooldownTick?.();
     return;
   }
 
@@ -21534,7 +21830,7 @@ ${(r.matchFormatInfo || r.subRules || r.varInfo || r.tieBreakerInfo) ? `<div cla
         <div style="flex:1;min-width:240px">
           <h3 style="margin:0 0 4px;color:${s.secretsStatus?.parseError ? '#991b1b' : (s.secretsStatus?.empty || s.secretsStatus?.exists === false ? '#92400e' : '#166534')}">📁 Отдельный файл секретов: ${e(s.secretsStatus?.location || 'secrets.json')}</h3>
           <p class="small muted" style="margin:0">Файл <code>secrets.json</code> лежит в корне проекта рядом с <code>server.ts</code> и защищён от прямого доступа по HTTP. Не публикуйте заполненные ключи в публичный репозиторий; также можно загрузить или вставить JSON кнопками справа.</p>
-          <div class="small muted" style="margin-top:4px">Сейчас активно: БД <b>${s.pgActive ? 'PostgreSQL' : (s.hasDatabaseUrl ? 'PostgreSQL (ошибка)' : 'нет')}</b> · Gemini <b>${k.geminiCount || 0}</b> · Mistral <b>${k.mistralCount || 0}</b> · OpenRouter <b>${k.openrouterCount || 0}</b> · Worker <b>${s.workerUrl ? 'да' : 'нет'}</b> · Telegram <b>${s.hasTgToken ? 'да' : 'нет'}</b> · Flyero <b>${s.hasFlyeroApiKey ? 'да' : 'нет'}</b></div>
+          <div class="small muted" style="margin-top:4px">Сейчас активно: БД <b>${s.pgActive ? 'PostgreSQL' : (s.hasDatabaseUrl ? 'PostgreSQL (ошибка)' : 'нет')}</b> · Gemini <b>${k.geminiCount || 0}</b> · Mistral <b>${k.mistralCount || 0}</b> · OpenRouter <b>${k.openrouterCount || 0}</b> · Worker <b>${s.workerUrl ? 'да' : 'нет'}</b> · Telegram <b>${s.hasTgToken ? 'да' : 'нет'}</b> · Flyer <b>${s.hasFlyeroApiKey ? 'да' : 'нет'}</b> · MGRAM <b>${s.hasMgramApiKey ? 'да' : 'нет'}</b></div>
           ${s.secretsStatus?.parseError ? `<div style="margin-top:6px;font-size:12px;color:#991b1b"><b>Ошибка JSON в файле:</b> ${e(s.secretsStatus.parseError)}</div>` : ''}
         </div>
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
@@ -21607,7 +21903,7 @@ ${(r.matchFormatInfo || r.subRules || r.varInfo || r.tieBreakerInfo) ? `<div cla
     <label style="margin-top:10px">Адрес сайта (для ссылок в Telegram)</label><input id="url" value="${e(s.siteUrl)}" placeholder="https://mysite.ru"></div>
     <div class="panel">
       <div class="row sp" style="flex-wrap:wrap;gap:8px;margin-bottom:6px">
-        <h3 style="margin:0">🎯 Flyer (обязательная проверка заданий при входе)</h3>
+        <h3 style="margin:0">🎯 Flyer (обязательные подписки при входе · до 3 подписок раз в 24 часа)</h3>
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
           ${s.hasFlyeroApiKey
             ? `<span class="tag" style="background:#dcfce7;color:#166534;border-color:#86efac;font-weight:700">Ключ задан (${e(s.flyeroKeyMasked || '••••')})</span>`
@@ -21618,8 +21914,8 @@ ${(r.matchFormatInfo || r.subRules || r.varInfo || r.tieBreakerInfo) ? `<div cla
       <div class="row">
         <div style="flex:1;min-width:200px">
           <label>Перерыв между проверками Flyer (часов, 0 = каждый вход)</label>
-          <input id="s_flyero_hours" type="number" min="0" max="168" step="0.5" value="${Number.isFinite(Number(s.flyeroIntervalHours)) ? Number(s.flyeroIntervalHours) : 4}">
-          <div class="muted small" style="margin-top:2px">По умолчанию 4 часа. Перерыв включается только после прохождения активных заданий.</div>
+          <input id="s_flyero_hours" type="number" min="0" max="168" step="0.5" value="${Number.isFinite(Number(s.flyeroIntervalHours)) ? Number(s.flyeroIntervalHours) : 24}">
+          <div class="muted small" style="margin-top:2px">По умолчанию 24 часа — до 3 обязательных подписок раз в 24 часа (после прохождения).</div>
         </div>
         <div style="flex:1;min-width:220px">
           <label>API-ключ Flyer (<code>flyeroApiKey</code> в файле <code>secret</code> / <code>secrets.json</code>)</label>
@@ -21627,13 +21923,35 @@ ${(r.matchFormatInfo || r.subRules || r.varInfo || r.tieBreakerInfo) ? `<div cla
           ${s.hasFlyeroApiKey ? `<label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;margin-top:6px;font-size:12px"><input type="checkbox" id="s_clear_flyero_key" style="width:auto"> Очистить сохранённый ключ Flyer</label>` : ''}
         </div>
       </div>
-      <label style="margin-top:8px"><input type="checkbox" id="s_flyero_enabled" ${s.flyeroEnabled !== false ? 'checked' : ''} style="width:auto"> Включить обязательную стартовую проверку заданий Flyer (при входе в мини-апп / на сайт)</label>
+      <label style="margin-top:8px"><input type="checkbox" id="s_flyero_enabled" ${s.flyeroEnabled !== false ? 'checked' : ''} style="width:auto"> Включить обязательную стартовую проверку подписок Flyer (до 3 подписок при запуске)</label>
       <label style="margin-top:6px"><input type="checkbox" id="s_flyero_outside_tg" ${s.requireFlyeroOutsideTg ? 'checked' : ''} style="width:auto"> Требовать Flyer даже при открытии вне Telegram Mini App</label>
       <div class="row" style="margin-top:10px;gap:8px;flex-wrap:wrap">
         <button type="button" class="btn alt sm" id="s_flyero_test_btn">▶ Проверить Flyer API</button>
         <button type="button" class="btn alt sm" id="s_flyero_reset_btn">🔄 Сбросить перерывы Flyer</button>
       </div>
       <div id="s_flyero_test_res" style="margin-top:8px" hidden></div>
+    </div>
+    <div class="panel">
+      <div class="row sp" style="flex-wrap:wrap;gap:8px;margin-bottom:6px">
+        <h3 style="margin:0">⚡ MGRAM (безлимитная реклама / задания · пауза 2 сек)</h3>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+          ${s.hasMgramApiKey
+            ? `<span class="tag" style="background:#dcfce7;color:#166534;border-color:#86efac;font-weight:700">Токен задан (${e(s.mgramKeyMasked || '••••')})</span>`
+            : '<span class="tag" style="background:#fef3c7;color:#92400e;border-color:#fde68a;font-weight:700">Токен не задан</span>'}
+        </div>
+      </div>
+      <div class="row">
+        <div style="flex:1;min-width:220px">
+          <label>Токен MGRAM (<code>mgramApiKey</code> в файле <code>secret</code> / <code>secrets.json</code>)</label>
+          <input id="s_mgram_key" type="password" value="" autocomplete="off" placeholder="${s.hasMgramApiKey ? `${e(s.mgramKeyMasked || '••••')} (задан, пусто — не менять)` : 'Вставьте токен MGRAM (api.mgram.biz)'}">
+          ${s.hasMgramApiKey ? `<label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;margin-top:6px;font-size:12px"><input type="checkbox" id="s_clear_mgram_key" style="width:auto"> Очистить сохранённый токен MGRAM</label>` : ''}
+        </div>
+      </div>
+      <label style="margin-top:8px"><input type="checkbox" id="s_mgram_enabled" ${s.mgramEnabled !== false ? 'checked' : ''} style="width:auto"> Включить MGRAM рядом с Adsgram (безлимитное выполнение с паузой 2 секунды)</label>
+      <div class="row" style="margin-top:10px;gap:8px;flex-wrap:wrap">
+        <button type="button" class="btn alt sm" id="s_mgram_test_btn">▶ Проверить MGRAM API</button>
+      </div>
+      <div id="s_mgram_test_res" style="margin-top:8px" hidden></div>
     </div>
     <div class="panel"><h3>Игра</h3><div class="row"><div style="flex:1;min-width:200px"><label>Максимум игроков в заявке</label><input id="sqm" type="number" min="1" max="28" value="${Math.min(28, s.squadMax || 28)}"><div class="muted small" style="margin-top:2px">Максимум по регламенту: 28 игроков</div></div><div style="flex:1;min-width:200px"><label>Запросов на матч</label><select id="chk"><option value="2" selected>2 (по таймам — 2 части)</option></select></div></div>
     <label style="margin-top:8px"><input type="checkbox" id="auto" ${s.auto ? 'checked' : ''} style="width:auto"> Автозапуск матчей по расписанию</label>
@@ -21851,6 +22169,39 @@ ${(r.matchFormatInfo || r.subRules || r.varInfo || r.tieBreakerInfo) ? `<div cla
       };
     }
 
+    const mgramTestBtn = $('#s_mgram_test_btn');
+    if (mgramTestBtn) {
+      mgramTestBtn.onclick = async () => {
+        const resBox = $('#s_mgram_test_res');
+        mgramTestBtn.disabled = true;
+        mgramTestBtn.textContent = 'Проверяю MGRAM… ⏳';
+        if (resBox) resBox.hidden = true;
+        try {
+          const r = await api('/admin/ads/mgram/test', {
+            tgInitData: window.Telegram?.WebApp?.initData || '',
+            tgUser: window.Telegram?.WebApp?.initDataUnsafe?.user || null
+          });
+          if (resBox) {
+            resBox.hidden = false;
+            resBox.innerHTML = `<div class="tag" style="background:#f0fdf4;color:#166534;border:1px solid #86efac;padding:8px 12px;display:block;white-space:normal">${e(r?.message || 'MGRAM API работает!')}</div>`;
+          }
+          toast(r?.message || 'MGRAM API работает!');
+        } catch (err) {
+          const msg = err?.message || 'Ошибка проверки MGRAM API';
+          if (resBox) {
+            resBox.hidden = false;
+            resBox.innerHTML = `<div class="tag" style="background:#fef2f2;color:#991b1b;border:1px solid #f87171;padding:8px 12px;display:block;white-space:normal">${e(msg)}</div>`;
+          }
+          toast(msg, true);
+        } finally {
+          if (mgramTestBtn.isConnected) {
+            mgramTestBtn.disabled = false;
+            mgramTestBtn.textContent = '▶ Проверить MGRAM API';
+          }
+        }
+      };
+    }
+
     const ssvBtn = $('#ssv');
     if (ssvBtn) ssvBtn.onclick = async () => {
       const keys = {}, models = {};
@@ -21862,10 +22213,11 @@ ${(r.matchFormatInfo || r.subRules || r.varInfo || r.tieBreakerInfo) ? `<div cla
       if ($('#m_mistralFallback')) models.mistralFallback = $('#m_mistralFallback').value;
       const clearDbEl = $('#s_clear_database_url');
       const clearFlyeroEl = $('#s_clear_flyero_key');
+      const clearMgramEl = $('#s_clear_mgram_key');
       const flyeroHoursRaw = $('#s_flyero_hours')?.value;
       const flyeroIntervalHours = flyeroHoursRaw !== undefined && flyeroHoursRaw !== '' ? Number(flyeroHoursRaw) : undefined;
       const techDefeatComps = Array.from(ab.querySelectorAll('.tdef-comp:checked')).map(x => x.value);
-      const r = await act(() => api('/admin/settings', { keys, models, databaseUrl: $('#s_database_url')?.value || '', clearDatabaseUrl: !!(clearDbEl && clearDbEl.checked), workerUrl: $('#s_worker_url').value.trim(), workerSecret: $('#s_worker_secret').value, grounding: $('#gr').checked, secPerMin: $('#spm').value, breakSec: $('#brk').value, tgToken: $('#tgt').value, tgChat: $('#tgc').value, siteUrl: $('#url').value, flyeroEnabled: $('#s_flyero_enabled') ? $('#s_flyero_enabled').checked : undefined, flyeroIntervalHours, requireFlyeroOutsideTg: $('#s_flyero_outside_tg') ? $('#s_flyero_outside_tg').checked : undefined, flyeroApiKey: $('#s_flyero_key')?.value?.trim() || '', clearFlyeroApiKey: !!(clearFlyeroEl && clearFlyeroEl.checked), squadMax: $('#sqm').value, chunks: $('#chk').value, auto: $('#auto').checked, techDefeat: $('#tdef').checked, techDefeatComps, aiPromptNote: $('#s_ai_note')?.value ?? '', aiPromptNoteScope: $('#s_ai_note_scope')?.value || 'all', systemPrompt: $('#sys').value }), r => {
+      const r = await act(() => api('/admin/settings', { keys, models, databaseUrl: $('#s_database_url')?.value || '', clearDatabaseUrl: !!(clearDbEl && clearDbEl.checked), workerUrl: $('#s_worker_url').value.trim(), workerSecret: $('#s_worker_secret').value, grounding: $('#gr').checked, secPerMin: $('#spm').value, breakSec: $('#brk').value, tgToken: $('#tgt').value, tgChat: $('#tgc').value, siteUrl: $('#url').value, flyeroEnabled: $('#s_flyero_enabled') ? $('#s_flyero_enabled').checked : undefined, flyeroIntervalHours, requireFlyeroOutsideTg: $('#s_flyero_outside_tg') ? $('#s_flyero_outside_tg').checked : undefined, flyeroApiKey: $('#s_flyero_key')?.value?.trim() || '', clearFlyeroApiKey: !!(clearFlyeroEl && clearFlyeroEl.checked), mgramEnabled: $('#s_mgram_enabled') ? $('#s_mgram_enabled').checked : undefined, mgramApiKey: $('#s_mgram_key')?.value?.trim() || '', clearMgramApiKey: !!(clearMgramEl && clearMgramEl.checked), squadMax: $('#sqm').value, chunks: $('#chk').value, auto: $('#auto').checked, techDefeat: $('#tdef').checked, techDefeatComps, aiPromptNote: $('#s_ai_note')?.value ?? '', aiPromptNoteScope: $('#s_ai_note_scope')?.value || 'all', systemPrompt: $('#sys').value }), r => {
         if (r?.databaseUrlChanged) {
           if (r.pgActive) return 'Настройки сохранены · PostgreSQL подключён!';
           if (r.pgError) return 'Настройки сохранены · PostgreSQL недоступен: ' + r.pgError;

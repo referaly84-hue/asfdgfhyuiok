@@ -1023,6 +1023,9 @@ async function renderClubLogisticsTab(
               <button type="button" class="btn" id="btn_log_save" style="background:var(--yellow);color:var(--deep);font-weight:800;padding:11px 20px;border-radius:9px" ${isLocked || cantAfford ? "disabled" : ""} ${isLocked ? `title="Оформление и изменение логистики закрывается за 1 час до матча"` : ""}>
                 ${formatSaveBtnText(needsAdForNote)}
               </button>
+              <button type="button" class="btn mgram-btn" id="btn_log_save_mgram" data-mgram-btn="1" style="padding:11px 16px;border-radius:9px;${needsAdForNote ? "" : "display:none"}" ${isLocked || cantAfford ? 'disabled data-mgram-locked="1"' : ""} ${isLocked ? `title="Оформление и изменение логистики закрывается за 1 час до матча"` : ""}>
+                ⚡ MGRAM и сохранить
+              </button>
             </div>
           </div>
           <div class="log-meter-row">
@@ -1127,6 +1130,10 @@ async function renderClubLogisticsTab(
         if (saveBtn && !saveBtn.dataset.busy) {
           saveBtn.textContent = formatSaveBtnText(nowNeedsAd);
         }
+        const saveMgramBtn = cb.querySelector("#btn_log_save_mgram") as HTMLButtonElement | null;
+        if (saveMgramBtn && !saveMgramBtn.dataset.busy) {
+          saveMgramBtn.style.display = nowNeedsAd ? "inline-flex" : "none";
+        }
         const statusEl = cb.querySelector("#log_note_status") as HTMLElement | null;
         if (statusEl) {
           if (prevSavedNote && trimmed === prevSavedNote) {
@@ -1207,6 +1214,56 @@ async function renderClubLogisticsTab(
         renderUI();
       }
     });
+
+    cb.querySelector("#btn_log_save_mgram")?.addEventListener("click", async () => {
+      if (getClientLogisticsLockInfo(f).locked) {
+        notifyErr("До начала матча осталось менее 1 часа — оформить или изменить выездную логистику уже нельзя");
+        renderUI();
+        return;
+      }
+      const noteTrimmed = String(draftByFixture[f.id].customNote || "").trim().slice(0, 140);
+      const requiresAd = Boolean(noteTrimmed && noteTrimmed !== prevSavedNote);
+      let adProof: string | undefined;
+      if (requiresAd) {
+        const ext = (window as any).__RPL_EXT__;
+        if (!ext?.runMgramBlock) {
+          notifyErr("Модуль MGRAM ещё не загружен");
+          return;
+        }
+        const mBtn = cb.querySelector("#btn_log_save_mgram") as HTMLButtonElement | null;
+        if (mBtn) {
+          mBtn.disabled = true;
+          mBtn.dataset.busy = "1";
+          mBtn.textContent = "⏳ MGRAM…";
+        }
+        const adRes = await ext.runMgramBlock(
+          "logistics_note",
+          "MGRAM · Особое поручение",
+          "Подтверждение особого поручения на выезд через MGRAM (безлимит, пауза 2с).",
+          { teamId: tid }
+        );
+        if (mBtn) {
+          delete mBtn.dataset.busy;
+        }
+        ext?.startMgramCooldownTick?.();
+        if (!adRes || !adRes.adProof) {
+          renderUI();
+          return;
+        }
+        adProof = adRes.adProof;
+      }
+      const r = await act(
+        () => api("/club/logistics/save", withT({ fixtureId: f.id, selection: draftByFixture[f.id], ...(adProof ? { adProof } : {}) })),
+        (d: any) => d?.message || "Выездная логистика сохранена!"
+      );
+      if (r) {
+        await renderClubLogisticsTab(cb, _clubData, onRefreshClub, f.id);
+        onRefreshClub();
+      } else {
+        renderUI();
+      }
+    });
+    (window as any).__RPL_EXT__?.startMgramCooldownTick?.();
 
     cb.querySelector("#btn_log_resolve_inc")?.addEventListener("click", async () => {
       if (getClientLogisticsLockInfo(f).locked) {

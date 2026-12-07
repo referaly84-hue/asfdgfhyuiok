@@ -743,11 +743,11 @@ async function renderClubCommunityTab(
       const ss = String(s % 60).padStart(2, "0");
       return `${mm}:${ss}`;
     };
-    const adGateBadge = tq.limitReached
-      ? { bg: "#fef2f2", border: "#fca5a5", color: "#991b1b", text: `Лимит ${tq.used}/${tq.maxPerDay} за 24 ч исчерпан` }
-      : tq.taskUnlocked
-        ? { bg: "#f0fdf4", border: "#86efac", color: "#166534", text: "✓ Задача разблокирована (2/2 рекламы)" }
-        : { bg: "#fffbeb", border: "#fde68a", color: "#92400e", text: `Просмотрено ${tq.adsWatchedCount}/2 · осталось задач: ${tq.remainingTasks}/${tq.maxPerDay}` };
+    const adGateBadge = tq.taskUnlocked
+      ? { bg: "#f0fdf4", border: "#86efac", color: "#166534", text: "✓ Задача разблокирована (2/2 рекламы)" }
+      : tq.limitReached
+        ? { bg: "#fef2f2", border: "#fca5a5", color: "#991b1b", text: `Лимит Adsgram ${tq.used}/${tq.maxPerDay} — доступен ⚡ MGRAM` }
+        : { bg: "#fffbeb", border: "#fde68a", color: "#92400e", text: `Просмотрено ${tq.adsWatchedCount}/2 · осталось задач Adsgram: ${tq.remainingTasks}/${tq.maxPerDay}` };
 
     container.innerHTML = `
       <div class="sa-wrap">
@@ -787,27 +787,33 @@ async function renderClubCommunityTab(
             </span>
           </div>
           <div class="small muted" style="line-height:1.45;margin-bottom:10px">
-            Для выполнения 1 задачи необходимо посмотреть 2 рекламы Adsgram (одну длинную и одну короткую) и <b>обязательно кликнуть по рекламе</b>. Перерыв между просмотрами 1 блока — <b>2 минуты</b>.
-            ${resetTargetMs > nowMs ? ` · Ближайшее обновление слота через <b id="comm_quota_timer" class="sa-num">${fmtQuotaTimer(resetTargetMs - nowMs)}</b>.` : ""}
+            Для выполнения 1 задачи необходимо подтвердить 2 рекламы (одну длинную и одну короткую): через Adsgram (перерыв 2 мин, макс. 5/сутки) или безлимитно через <b>⚡ MGRAM</b> (пауза 2 сек).
+            ${resetTargetMs > nowMs ? ` · Ближайшее обновление слота Adsgram через <b id="comm_quota_timer" class="sa-num">${fmtQuotaTimer(resetTargetMs - nowMs)}</b>.` : ""}
           </div>
-          <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
             <button type="button" class="btn sm ${tq.longDone || longInCd ? "alt" : ""}" id="comm_ad_long_btn" ${tq.longDone || tq.limitReached || longInCd ? "disabled" : ""} style="font-variant-numeric:tabular-nums;${tq.longDone ? "border-color:#86efac;background:#f0fdf4;color:#166534;font-weight:700" : ""}">
               ${tq.longDone
-                ? "✓ 1. Длинная реклама (клик подтверждён)"
+                ? "✓ 1. Длинная реклама (подтверждено)"
                 : tq.limitReached
-                  ? "1. Длинная реклама (лимит 5/5)"
+                  ? "1. Adsgram (лимит 5/5)"
                   : longInCd
-                    ? `⏳ 1. Длинная реклама (<span id="comm_long_cd">${fmtCdShort(longCdTarget - nowMs)}</span>)`
-                    : "▶ 1. Длинная реклама (нужен клик)"}
+                    ? `⏳ 1. Adsgram (<span id="comm_long_cd">${fmtCdShort(longCdTarget - nowMs)}</span>)`
+                    : "▶ 1. Длинная Adsgram"}
+            </button>
+            <button type="button" class="btn sm mgram-btn" id="comm_mgram_long_btn" ${tq.longDone ? 'disabled data-mgram-locked="1"' : 'data-mgram-btn="1"'} style="font-variant-numeric:tabular-nums;${tq.longDone ? "opacity:0.55" : ""}">
+              ${tq.longDone ? "✓ 1. MGRAM" : "⚡ 1. MGRAM · безлимит"}
             </button>
             <button type="button" class="btn sm ${tq.shortDone || shortInCd ? "alt" : ""}" id="comm_ad_short_btn" ${tq.shortDone || tq.limitReached || shortInCd ? "disabled" : ""} style="font-variant-numeric:tabular-nums;${tq.shortDone ? "border-color:#86efac;background:#f0fdf4;color:#166534;font-weight:700" : ""}">
               ${tq.shortDone
-                ? "✓ 2. Короткая реклама (клик подтверждён)"
+                ? "✓ 2. Короткая реклама (подтверждено)"
                 : tq.limitReached
-                  ? "2. Короткая реклама (лимит 5/5)"
+                  ? "2. Adsgram (лимит 5/5)"
                   : shortInCd
-                    ? `⏳ 2. Короткая реклама (<span id="comm_short_cd">${fmtCdShort(shortCdTarget - nowMs)}</span>)`
-                    : "▶ 2. Короткая реклама (нужен клик)"}
+                    ? `⏳ 2. Adsgram (<span id="comm_short_cd">${fmtCdShort(shortCdTarget - nowMs)}</span>)`
+                    : "▶ 2. Короткая Adsgram"}
+            </button>
+            <button type="button" class="btn sm mgram-btn" id="comm_mgram_short_btn" ${tq.shortDone ? 'disabled data-mgram-locked="1"' : 'data-mgram-btn="1"'} style="font-variant-numeric:tabular-nums;${tq.shortDone ? "opacity:0.55" : ""}">
+              ${tq.shortDone ? "✓ 2. MGRAM" : "⚡ 2. MGRAM · безлимит"}
             </button>
           </div>
         </div>
@@ -867,11 +873,9 @@ async function renderClubCommunityTab(
             <div class="row sp" style="gap:10px;flex-wrap:wrap">
               <span class="small muted">Опишите поведение клуба на месте — решение полностью за вами.</span>
               <button type="button" class="btn" id="comm_resolve_btn" style="padding:10px 18px;font-weight:700;white-space:nowrap" ${!tq.taskUnlocked ? "disabled" : ""}>
-                ${tq.limitReached
-                  ? `Лимит 5/5 за 24 ч`
-                  : !tq.taskUnlocked
-                    ? `Нужны 2 рекламы с кликом (${tq.adsWatchedCount}/2)`
-                    : "Завершить событие →"}
+                ${!tq.taskUnlocked
+                  ? `Нужны 2 рекламы (${tq.adsWatchedCount}/2)`
+                  : "Завершить событие →"}
               </button>
             </div>
           </div>
@@ -1016,11 +1020,9 @@ async function renderClubCommunityTab(
               </div>
               <div style="margin-top:12px">
                 <button type="button" class="btn" id="comm_start_btn" style="width:100%;padding:10px 14px;font-weight:700;white-space:nowrap" ${dateStatus.alreadyLogged || !tq.taskUnlocked ? "disabled" : ""}>
-                  ${tq.limitReached
-                    ? `Лимит задач за 24 ч (${tq.used}/${tq.maxPerDay})`
-                    : !tq.taskUnlocked
-                      ? `Просмотрите 2 рекламы выше (${tq.adsWatchedCount}/2)`
-                      : "Перейти к событию →"}
+                  ${!tq.taskUnlocked
+                    ? `Подтвердите 2 рекламы выше (${tq.adsWatchedCount}/2)`
+                    : "Перейти к событию →"}
                 </button>
               </div>
             </div>
@@ -1197,6 +1199,71 @@ async function renderClubCommunityTab(
       "Задача общества (2/2) — Короткая реклама",
       "Досмотрите короткую рекламу и обязательно кликните по объявлению"
     );
+
+    const wireMgramBtn = (btnId: string, blockKey: "community_long" | "community_short", adTitle: string, adSub: string) => {
+      const btn = container.querySelector(btnId) as HTMLButtonElement | null;
+      if (!btn) return;
+      btn.addEventListener("click", async () => {
+        if (btn.disabled) return;
+        const ext = (window as any).__RPL_EXT__;
+        if (!ext?.runMgramBlock) {
+          if (toast) toast("Модуль MGRAM ещё не загружен", true);
+          return;
+        }
+        const prevHtml = btn.innerHTML;
+        btn.disabled = true;
+        btn.dataset.busy = "1";
+        btn.textContent = "⏳ MGRAM…";
+        try {
+          const adRes = await ext.runMgramBlock(blockKey, adTitle, adSub, { teamId: tid });
+          if (!adRes?.adProof) {
+            return;
+          }
+          const cred = await act(
+            () => api("/club/community/ad-credit", { teamId: tid, blockKey, adProof: adRes.adProof }),
+            ""
+          );
+          if (cred?.hub) {
+            hub = cred.hub;
+            pendingVisit = hub.pendingVisit || pendingVisit;
+            if (toast) {
+              const nextQ = cred.taskQuota || hub.taskQuota;
+              toast(
+                nextQ?.taskUnlocked
+                  ? "Обе рекламы подтверждены — можно выполнить задачу!"
+                  : `MGRAM засчитан (${nextQ?.adsWatchedCount || 1}/2). Осталось подтвердить ещё одну рекламу.`,
+                false
+              );
+            }
+            paintAll();
+            return;
+          }
+        } catch (err: any) {
+          if (toast) toast(err?.message || "Не удалось подтвердить задание MGRAM", true);
+        } finally {
+          delete btn.dataset.busy;
+          if (document.body.contains(btn)) {
+            btn.disabled = false;
+            btn.innerHTML = prevHtml;
+          }
+          ext?.startMgramCooldownTick?.();
+        }
+      });
+    };
+
+    wireMgramBtn(
+      "#comm_mgram_long_btn",
+      "community_long",
+      "MGRAM · Задача общества (1/2)",
+      "Безлимитное выполнение через MGRAM (пауза 2 сек)."
+    );
+    wireMgramBtn(
+      "#comm_mgram_short_btn",
+      "community_short",
+      "MGRAM · Задача общества (2/2)",
+      "Безлимитное выполнение через MGRAM (пауза 2 сек)."
+    );
+    (window as any).__RPL_EXT__?.startMgramCooldownTick?.();
 
     if ((container as any).__commQuotaTimer) {
       clearInterval((container as any).__commQuotaTimer);

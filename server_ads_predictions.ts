@@ -332,7 +332,10 @@ const LINKNI_SPONSOR_REWARD_EUR = 1000;
 const LINKNI_SPONSOR_MAX_VIEWS = 10;
 const LINKNI_PREDICTIONS_REWARD_COINS = 4;
 const LINKNI_PREDICTIONS_MAX_VIEWS = 30;
-const DEFAULT_FLYERO_INTERVAL_HOURS = 4;
+const DEFAULT_FLYERO_INTERVAL_HOURS = 24;
+const FLYERO_TASKS_LIMIT = 3;
+const MGRAM_BASE_URL = 'https://api.mgram.biz';
+const MGRAM_COOLDOWN_MS = 2000;
 
 function getCooldownLeftMs(lastAt: any): number {
   const ts = Number(lastAt || 0);
@@ -516,34 +519,43 @@ export function creditNtFriendlyAd(
     });
     return { ok: false, error: 'Неизвестный рекламный блок для матча со сборной.' };
   }
-  const chk = checkNtFriendlyAdAllowed(db, teamId, blockKey);
-  if (!chk.ok) {
-    recordAdFailure(ctx, {
-      stage: 'credit',
-      blockKey,
-      actorKey,
-      detail: chk.error,
-    });
-    return chk;
+  const isMgram = isVerifiedMgramProof(adProof, blockKey, actorKey, actorKey.startsWith('club:') ? 'admin' : undefined);
+  if (!isMgram) {
+    const chk = checkNtFriendlyAdAllowed(db, teamId, blockKey);
+    if (!chk.ok) {
+      recordAdFailure(ctx, {
+        stage: 'credit',
+        blockKey,
+        actorKey,
+        detail: chk.error,
+      });
+      return chk;
+    }
   }
   const v = verifyAndConsumeAdProof(adProof, blockKey, actorKey, false, actorKey.startsWith('club:') ? 'admin' : undefined);
   if (!v.ok) return v;
   const st = ensureNtFriendlyState(db, teamId);
   const bc = st.blockCycles[blockKey];
   const now = Date.now();
-  if (!bc.cycleStartedAt) bc.cycleStartedAt = now;
-  bc.dayViews += 1;
-  bc.lastAdAt = now;
+  if (!isMgram) {
+    if (!bc.cycleStartedAt) bc.cycleStartedAt = now;
+    bc.dayViews += 1;
+    bc.lastAdAt = now;
+    st.lastAdAt = now;
+  } else {
+    st.mgramTotal = Number(st.mgramTotal || 0) + 1;
+  }
   st.points += 1;
   st.total += 1;
-  st.lastAdAt = now;
   st.byBlock[blockKey] = Number(st.byBlock[blockKey] || 0) + 1;
   pushAdEvent(ctx, {
     type: 'credit',
     blockKey,
-    blockId: getAdsgramBlocks(db)[blockKey] || blockKey,
+    blockId: isMgram ? 'mgram' : (getAdsgramBlocks(db)[blockKey] || blockKey),
     actorKey,
-    detail: `Матч со сборной (${blockKey}): на счёте клуба ${st.points} просм. (блок ${bc.dayViews}/${NT_FRIENDLY_DAILY_LIMIT})`,
+    detail: isMgram
+      ? `Матч со сборной MGRAM (${blockKey}): на счёте клуба ${st.points} просм.`
+      : `Матч со сборной (${blockKey}): на счёте клуба ${st.points} просм. (блок ${bc.dayViews}/${NT_FRIENDLY_DAILY_LIMIT})`,
   });
   return { ok: true };
 }
@@ -582,6 +594,7 @@ export interface CommunityTaskQuotaSummary {
   adsWatchedCount: number;
   adsRequiredPerTask: number;
   taskUnlocked: boolean;
+  mgramOverride?: boolean;
   requiresClick: boolean;
   cooldownMs: number;
   blocks: {
@@ -627,7 +640,7 @@ function ensureCommunityTaskQuotaState(db: any, teamId: string) {
     st.shortDone = false;
     st.shortWatchedAt = 0;
   }
-  if (st.completedTimestamps.length >= COMMUNITY_TASKS_MAX_PER_24H) {
+  if (st.completedTimestamps.length >= COMMUNITY_TASKS_MAX_PER_24H && !st.mgramOverride) {
     st.longDone = false;
     st.shortDone = false;
   }
@@ -638,6 +651,7 @@ function ensureCommunityTaskQuotaState(db: any, teamId: string) {
   st.lastAdAt.community_short = Number(st.lastAdAt.community_short || st.shortWatchedAt || 0);
   st.longDone = !!st.longDone;
   st.shortDone = !!st.shortDone;
+  st.mgramOverride = !!st.mgramOverride;
   st.totalCompleted = Math.max(0, Number(st.totalCompleted || 0));
   return st;
 }
@@ -651,8 +665,9 @@ export function getCommunityTaskQuotaSummary(db: any, teamId: string): Community
   const oldestTs = st.completedTimestamps[0] || 0;
   const resetAt = oldestTs ? oldestTs + CYCLE_MS : null;
   const remainingMs = resetAt ? Math.max(0, resetAt - now) : 0;
-  const longDone = !limitReached && !!st.longDone;
-  const shortDone = !limitReached && !!st.shortDone;
+  const canUseSlot = !limitReached || !!st.mgramOverride;
+  const longDone = canUseSlot && !!st.longDone;
+  const shortDone = canUseSlot && !!st.shortDone;
   const longCdLeft = limitReached ? 0 : getCooldownLeftMs(st.lastAdAt.community_long);
   const shortCdLeft = limitReached ? 0 : getCooldownLeftMs(st.lastAdAt.community_short);
   return {
@@ -666,7 +681,8 @@ export function getCommunityTaskQuotaSummary(db: any, teamId: string): Community
     shortDone,
     adsWatchedCount: (longDone ? 1 : 0) + (shortDone ? 1 : 0),
     adsRequiredPerTask: 2,
-    taskUnlocked: !limitReached && longDone && shortDone,
+    taskUnlocked: canUseSlot && longDone && shortDone,
+    mgramOverride: !!st.mgramOverride,
     requiresClick: true,
     cooldownMs: AD_COOLDOWN_MS,
     blocks: {
@@ -728,16 +744,22 @@ export function creditCommunityTaskAd(
   actorKey: string,
   adProof?: string
 ): { ok: true; quota: CommunityTaskQuotaSummary } | { ok: false; error: string } {
-  const chk = checkCommunityTaskAdAllowed(db, teamId, blockKey);
-  if (!chk.ok) {
-    recordAdFailure(registeredAdCtx, {
-      stage: 'credit',
-      category: chk.isCooldown ? 'cooldown' : 'limit',
-      blockKey,
-      actorKey,
-      detail: chk.error,
-    });
-    return chk;
+  if (!(COMMUNITY_AD_BLOCK_KEYS as readonly string[]).includes(String(blockKey || ''))) {
+    return { ok: false, error: 'Неизвестный рекламный блок для задачи общества.' };
+  }
+  const isMgram = isVerifiedMgramProof(adProof, blockKey, actorKey, actorKey.startsWith('club:') ? 'admin' : undefined);
+  if (!isMgram) {
+    const chk = checkCommunityTaskAdAllowed(db, teamId, blockKey);
+    if (!chk.ok) {
+      recordAdFailure(registeredAdCtx, {
+        stage: 'credit',
+        category: chk.isCooldown ? 'cooldown' : 'limit',
+        blockKey,
+        actorKey,
+        detail: chk.error,
+      });
+      return chk;
+    }
   }
   const v = verifyAndConsumeAdProof(
     adProof,
@@ -750,7 +772,11 @@ export function creditCommunityTaskAd(
 
   const st = ensureCommunityTaskQuotaState(db, teamId);
   const now = Date.now();
-  st.lastAdAt[blockKey] = now;
+  if (!isMgram) {
+    st.lastAdAt[blockKey] = now;
+  } else {
+    st.mgramOverride = true;
+  }
   if (blockKey === 'community_long') {
     st.longDone = true;
     st.longWatchedAt = now;
@@ -762,9 +788,9 @@ export function creditCommunityTaskAd(
   pushAdEvent(registeredAdCtx, {
     type: 'credit',
     blockKey,
-    blockId: getAdsgramBlocks(db)[blockKey] || blockKey,
+    blockId: isMgram ? 'mgram' : (getAdsgramBlocks(db)[blockKey] || blockKey),
     actorKey,
-    detail: `Задача общества (${blockKey === 'community_long' ? 'длинная' : 'короткая'} + клик): прогресс ${quota.adsWatchedCount}/2 · за 24 ч ${quota.used}/${quota.maxPerDay}`,
+    detail: `Задача общества (${isMgram ? 'MGRAM · ' : ''}${blockKey === 'community_long' ? 'длинная' : 'короткая'}): прогресс ${quota.adsWatchedCount}/2 · за 24 ч ${quota.used}/${quota.maxPerDay}`,
   });
   return { ok: true, quota };
 }
@@ -773,8 +799,9 @@ export function checkCommunityTaskReadyToExecute(
   db: any,
   teamId: string
 ): { ok: true; quota: CommunityTaskQuotaSummary } | { ok: false; error: string } {
+  const st = ensureCommunityTaskQuotaState(db, teamId);
   const q = getCommunityTaskQuotaSummary(db, teamId);
-  if (q.limitReached) {
+  if (q.limitReached && !st.mgramOverride) {
     return {
       ok: false,
       error: `За 24 часа можно выполнить максимум ${COMMUNITY_TASKS_MAX_PER_24H} задач общества (${q.used}/${COMMUNITY_TASKS_MAX_PER_24H}). Новый слот откроется через ${fmtCooldownWords(q.remainingMs)}.`,
@@ -783,19 +810,19 @@ export function checkCommunityTaskReadyToExecute(
   if (!q.longDone && !q.shortDone) {
     return {
       ok: false,
-      error: 'Для выполнения 1 задачи общества посмотрите 2 рекламы (длинную и короткую) с обязательным кликом по объявлению.',
+      error: 'Для выполнения 1 задачи общества посмотрите 2 рекламы (длинную и короткую) через Adsgram или MGRAM.',
     };
   }
   if (!q.longDone) {
     return {
       ok: false,
-      error: 'Для выполнения задачи осталось посмотреть длинную рекламу с обязательным кликом.',
+      error: 'Для выполнения задачи осталось пройти длинную рекламу (Adsgram или MGRAM).',
     };
   }
   if (!q.shortDone) {
     return {
       ok: false,
-      error: 'Для выполнения задачи осталось посмотреть короткую рекламу с обязательным кликом.',
+      error: 'Для выполнения задачи осталось пройти короткую рекламу (Adsgram или MGRAM).',
     };
   }
   return { ok: true, quota: q };
@@ -811,6 +838,7 @@ export function consumeCommunityTaskCredit(
   st.completedTimestamps.push(Date.now());
   st.longDone = false;
   st.shortDone = false;
+  st.mgramOverride = false;
   st.longWatchedAt = 0;
   st.shortWatchedAt = 0;
   st.totalCompleted = Number(st.totalCompleted || 0) + 1;
@@ -876,6 +904,8 @@ export interface AdServerContext {
   getSiteUrl?: () => string;
   getFlyeroApiKey?: () => string;
   saveFlyeroApiKey?: (key: string) => boolean;
+  getMgramApiKey?: () => string;
+  saveMgramApiKey?: (key: string) => boolean;
   getLinkniSellCode?: () => string;
   getMatchOfTheTourInfo?: (f: any) => { isMatchOfTheTour: boolean; reason: string; manual: boolean | null };
 }
@@ -2016,6 +2046,7 @@ interface PendingAdSession {
   token: string;
   blockKey: string;
   blockId: string;
+  source?: 'adsgram' | 'mgram';
   actorKey: string;
   tgId: string;
   startedAt: number;
@@ -2589,12 +2620,14 @@ function ensureSponsorState(db: any, teamId: string) {
     st = {
       cycleStartedAt: 0,
       views: { gazprom_neft: 0, tbank: 0, aeroflot: 0, linkni: 0 },
+      mgramViews: { gazprom_neft: 0, tbank: 0, aeroflot: 0 },
       approved: { gazprom_neft: 0, tbank: 0, aeroflot: 0, linkni: 0 },
       declined: { gazprom_neft: 0, tbank: 0, aeroflot: 0 },
       lastAdAt: {},
       earnedEur: 0,
       rfsClaimed: false,
       rfsExtraViews: 0,
+      rfsMgramViews: 0,
       rfsEarnedEur: 0,
       history: [],
     };
@@ -2603,15 +2636,18 @@ function ensureSponsorState(db: any, teamId: string) {
   if (st.cycleStartedAt > 0 && now - st.cycleStartedAt >= CYCLE_MS) {
     st.cycleStartedAt = 0;
     st.views = { gazprom_neft: 0, tbank: 0, aeroflot: 0, linkni: 0 };
+    st.mgramViews = { gazprom_neft: 0, tbank: 0, aeroflot: 0 };
     st.approved = { gazprom_neft: 0, tbank: 0, aeroflot: 0, linkni: 0 };
     st.declined = { gazprom_neft: 0, tbank: 0, aeroflot: 0 };
     st.lastAdAt = {};
     st.earnedEur = 0;
     st.rfsClaimed = false;
     st.rfsExtraViews = 0;
+    st.rfsMgramViews = 0;
     st.rfsEarnedEur = 0;
   }
   st.views ||= { gazprom_neft: 0, tbank: 0, aeroflot: 0, linkni: 0 };
+  st.mgramViews ||= { gazprom_neft: 0, tbank: 0, aeroflot: 0 };
   if (st.views.linkni === undefined) st.views.linkni = 0;
   st.approved ||= { gazprom_neft: 0, tbank: 0, aeroflot: 0, linkni: 0 };
   if (st.approved.linkni === undefined) st.approved.linkni = 0;
@@ -2634,6 +2670,7 @@ export function buildSponsorSummary(ctx: AdServerContext, teamId: string) {
   const rfsUnlocked = rawTotalViews >= RFS_REQUIRED_VIEWS;
   const rfsCooldownLeft = getCooldownLeftMs(st.lastAdAt.rfs);
   const linkniCfg = getLinkniConfig(ctx, db);
+  const mgramCfg = getMgramSettings(ctx, db);
   const linkniViews = Math.min(LINKNI_SPONSOR_MAX_VIEWS, Number(st.views.linkni || 0));
   const linkniCdLeft = getCooldownLeftMs(st.lastAdAt.linkni);
 
@@ -2648,6 +2685,7 @@ export function buildSponsorSummary(ctx: AdServerContext, teamId: string) {
     rfsUnlocked,
     rfsClaimed: !!st.rfsClaimed,
     rfsExtraViews: Number(st.rfsExtraViews || 0),
+    rfsMgramViews: Number(st.rfsMgramViews || 0),
     rfsMaxViews: 30,
     rfsRewardPerAd: 1000,
     rfsEarnedEur: Number(st.rfsEarnedEur || 0),
@@ -2655,6 +2693,11 @@ export function buildSponsorSummary(ctx: AdServerContext, teamId: string) {
     rfsNextAvailableAt: rfsCooldownLeft > 0 ? now + rfsCooldownLeft : null,
     earnedEurCycle: Number(st.earnedEur || 0),
     rfsBlockId: blocks.rfs_bonus,
+    mgram: {
+      configured: mgramCfg.configured,
+      enabled: mgramCfg.enabled,
+      cooldownMs: MGRAM_COOLDOWN_MS,
+    },
     sponsors: SPONSORS.map((s) => {
       const cdLeft = getCooldownLeftMs(st.lastAdAt[s.id]);
       const def = ADSGRAM_BLOCKS.find((b) => b.key === s.blockKey);
@@ -2664,6 +2707,7 @@ export function buildSponsorSummary(ctx: AdServerContext, teamId: string) {
         blockId: blkId,
         blockConfigured: isConfiguredAdsgramBlockId(def, blkId),
         views: Math.min(s.maxViews, Number(st.views[s.id] || 0)),
+        mgramViews: Number(st.mgramViews?.[s.id] || 0),
         approvedCount: Number(st.approved[s.id] || 0),
         declinedCount: Number(st.declined[s.id] || 0),
         remaining: Math.max(0, s.maxViews - Number(st.views[s.id] || 0)),
@@ -2935,6 +2979,7 @@ export function ensureWallet(db: any, actorKey: string) {
       totalEarnedCoins: STARTER_COINS,
       cycleStartedAt: 0,
       adCounts: { coins_short: 0, coins_banner: 0, coins_long: 0 },
+      mgramCounts: { coins_short: 0, coins_banner: 0, coins_long: 0 },
       lastAdAt: {},
     };
     db.predictionWallets[actorKey] = w;
@@ -2942,11 +2987,29 @@ export function ensureWallet(db: any, actorKey: string) {
   if (w.cycleStartedAt > 0 && now - w.cycleStartedAt >= CYCLE_MS) {
     w.cycleStartedAt = 0;
     w.adCounts = { coins_short: 0, coins_banner: 0, coins_long: 0 };
+    w.mgramCounts = { coins_short: 0, coins_banner: 0, coins_long: 0 };
     w.lastAdAt = {};
   }
   w.adCounts ||= { coins_short: 0, coins_banner: 0, coins_long: 0 };
+  w.mgramCounts ||= { coins_short: 0, coins_banner: 0, coins_long: 0 };
   w.lastAdAt ||= {};
   return w;
+}
+
+export function isVerifiedMgramProof(
+  adProof: string | undefined,
+  expectedBlockKey: string,
+  actorKey: string,
+  callerRole?: string
+): boolean {
+  const tok = String(adProof || '').trim();
+  if (!tok.startsWith('mg_')) return false;
+  const s = adSessions.get(tok);
+  if (!s || s.source !== 'mgram' || s.consumed || !s.verified) return false;
+  if (Date.now() - (s.verifiedAt || s.startedAt) > 10 * 60 * 1000) return false;
+  if (s.blockKey !== expectedBlockKey) return false;
+  const adminClubBridge = callerRole === 'admin' && s.actorKey.startsWith('admin:') && actorKey.startsWith('club:');
+  return s.actorKey === actorKey || adminClubBridge;
 }
 
 export function verifyAndConsumeAdProof(
@@ -2980,11 +3043,11 @@ export function verifyAndConsumeAdProof(
   };
 
   if (!adProof) {
-    return failProof('Необходимо просмотреть рекламу Adsgram перед выполнением действия.', 'session_proof');
+    return failProof('Необходимо просмотреть рекламу (Adsgram или MGRAM) перед выполнением действия.', 'session_proof');
   }
   const s = adSessions.get(String(adProof));
   if (!s) {
-    return failProof('Рекламная сессия не найдена или истекла. Посмотрите рекламу заново.', 'session_proof');
+    return failProof('Рекламная сессия не найдена или истекла. Пройдите рекламу заново.', 'session_proof');
   }
   if (s.consumed) {
     return failProof('Этот просмотр рекламы уже использован.', 'session_proof', s);
@@ -2998,24 +3061,27 @@ export function verifyAndConsumeAdProof(
     return failProof('Подтверждение просмотра рекламы истекло. Посмотрите рекламу заново.', 'session_proof', s);
   }
   if (s.blockKey !== expectedBlockKey) {
-    return failProof(`Несоответствие рекламного блока Adsgram (ожидался ${expectedBlockKey}, получен ${s.blockKey}).`, 'session_proof', s);
+    return failProof(`Несоответствие рекламного блока (ожидался ${expectedBlockKey}, получен ${s.blockKey}).`, 'session_proof', s);
   }
-  const requiredBlockId = expectedBlockId || (expectedBlockKey === 'player_talk' ? PLAYER_TALK_REQUIRED_BLOCK_ID : undefined);
-  if (requiredBlockId && String(s.blockId || '').trim() !== String(requiredBlockId).trim()) {
-    adSessions.delete(s.token);
-    return failProof(`Требуется рекламный блок Adsgram #${requiredBlockId} (получен ${s.blockId || '—'}).`, 'config_block', s);
-  }
-  const def = ADSGRAM_BLOCKS.find((b) => b.key === expectedBlockKey);
-  if (!isConfiguredAdsgramBlockId(def, s.blockId)) {
-    adSessions.delete(s.token);
-    return failProof('Рекламный блок Adsgram не настроен.', 'config_block', s);
+  const isMgram = s.source === 'mgram' || String(s.token).startsWith('mg_');
+  if (!isMgram) {
+    const requiredBlockId = expectedBlockId || (expectedBlockKey === 'player_talk' ? PLAYER_TALK_REQUIRED_BLOCK_ID : undefined);
+    if (requiredBlockId && String(s.blockId || '').trim() !== String(requiredBlockId).trim()) {
+      adSessions.delete(s.token);
+      return failProof(`Требуется рекламный блок Adsgram #${requiredBlockId} (получен ${s.blockId || '—'}).`, 'config_block', s);
+    }
+    const def = ADSGRAM_BLOCKS.find((b) => b.key === expectedBlockKey);
+    if (!isConfiguredAdsgramBlockId(def, s.blockId)) {
+      adSessions.delete(s.token);
+      return failProof('Рекламный блок Adsgram не настроен.', 'config_block', s);
+    }
   }
   const adminClubBridge =
     callerRole === 'admin' && s.actorKey.startsWith('admin:') && actorKey.startsWith('club:');
   if (s.actorKey !== actorKey && !adminClubBridge) {
     return failProof('Сессия рекламы принадлежит другому пользователю.', 'session_proof', s);
   }
-  if ((requireClick || expectedBlockKey === 'player_talk') && !s.clicked) {
+  if (!isMgram && (requireClick || expectedBlockKey === 'player_talk') && !s.clicked) {
     return failProof('Необходимо кликнуть по рекламному объявлению (просмотр без клика не засчитан).', 'no_click', s);
   }
   s.consumed = true;
@@ -3108,14 +3174,19 @@ export function checkNationalAdAllowed(
   return { ok: true };
 }
 
-function recordNationalAdUsage(ctx: AdServerContext, actorKey: string, blockKey: string) {
+function recordNationalAdUsage(ctx: AdServerContext, actorKey: string, blockKey: string, opts?: { isMgram?: boolean }) {
   const db = ctx.getDb();
   const bk = normalizeNationalBlockKey(blockKey);
   const st = ensureNationalAdState(db, actorKey, bk);
   const now = Date.now();
-  if (!st.cycleStartedAt) st.cycleStartedAt = now;
-  st.views = Number(st.views || 0) + 1;
-  st.lastAdAt = now;
+  const isMgram = !!opts?.isMgram;
+  if (!isMgram) {
+    if (!st.cycleStartedAt) st.cycleStartedAt = now;
+    st.views = Number(st.views || 0) + 1;
+    st.lastAdAt = now;
+  } else {
+    st.mgramViews = Number(st.mgramViews || 0) + 1;
+  }
 
   const dbStat = ensureDbAdStat(db, bk);
   dbStat.completed = Number(dbStat.completed || 0) + 1;
@@ -3125,9 +3196,9 @@ function recordNationalAdUsage(ctx: AdServerContext, actorKey: string, blockKey:
   pushAdEvent(ctx, {
     type: 'credit',
     blockKey: bk,
-    blockId: blocks[bk] || bk,
+    blockId: isMgram ? 'mgram' : (blocks[bk] || bk),
     actorKey,
-    detail: `Реклама в разделе сборной (${bk})`,
+    detail: isMgram ? `Реклама MGRAM в разделе сборной (${bk})` : `Реклама в разделе сборной (${bk})`,
   });
 }
 
@@ -3256,22 +3327,28 @@ export function checkAndConsumeFriendlyRequestAd(
   db.friendlyAdUsage ||= {};
   db.friendlyAdUsage[teamId] ||= {};
   const used = Number(db.friendlyAdUsage[teamId][breakId] || 0);
-  if (used >= FRIENDLY_BREAK_LIMIT) {
-    const err = `Достигнут лимит заявок на товарищеские матчи за этот перерыв на сборные (${FRIENDLY_BREAK_LIMIT}/${FRIENDLY_BREAK_LIMIT}).`;
-    recordAdFailure(registeredAdCtx, { stage: 'credit', category: 'limit', blockKey: 'friendly_request', actorKey, detail: err });
-    return { ok: false, error: err };
-  }
-  const frCd = getFriendlyCooldownSummary(db, actorKey);
-  if (frCd.cooldownRemainingMs > 0) {
-    const err = `Перерыв между рекламами: подождите ещё ${fmtCooldownWords(frCd.cooldownRemainingMs)}.`;
-    recordAdFailure(registeredAdCtx, { stage: 'credit', category: 'cooldown', blockKey: 'friendly_request', actorKey, detail: err });
-    return { ok: false, error: err };
+  const isMgram = isVerifiedMgramProof(adProof, 'friendly_request', actorKey, actorKey.startsWith('club:') ? 'admin' : undefined);
+  if (!isMgram) {
+    if (used >= FRIENDLY_BREAK_LIMIT) {
+      const err = `Достигнут лимит заявок на товарищеские матчи за этот перерыв на сборные (${FRIENDLY_BREAK_LIMIT}/${FRIENDLY_BREAK_LIMIT}).`;
+      recordAdFailure(registeredAdCtx, { stage: 'credit', category: 'limit', blockKey: 'friendly_request', actorKey, detail: err });
+      return { ok: false, error: err };
+    }
+    const frCd = getFriendlyCooldownSummary(db, actorKey);
+    if (frCd.cooldownRemainingMs > 0) {
+      const err = `Перерыв между рекламами: подождите ещё ${fmtCooldownWords(frCd.cooldownRemainingMs)}.`;
+      recordAdFailure(registeredAdCtx, { stage: 'credit', category: 'cooldown', blockKey: 'friendly_request', actorKey, detail: err });
+      return { ok: false, error: err };
+    }
   }
   const v = verifyAndConsumeAdProof(adProof, 'friendly_request', actorKey, true, actorKey.startsWith('club:') ? 'admin' : undefined);
   if (!v.ok) return v;
-  db.friendlyAdUsage[teamId][breakId] = used + 1;
-  ensureCategoryCooldownMap(db, 'friendly')[actorKey] = Date.now();
-  return { ok: true, used: used + 1, limit: FRIENDLY_BREAK_LIMIT };
+  if (!isMgram) {
+    db.friendlyAdUsage[teamId][breakId] = used + 1;
+    ensureCategoryCooldownMap(db, 'friendly')[actorKey] = Date.now();
+    return { ok: true, used: used + 1, limit: FRIENDLY_BREAK_LIMIT };
+  }
+  return { ok: true, used, limit: FRIENDLY_BREAK_LIMIT };
 }
 
 export function checkAndConsumeFriendlyAcceptAd(
@@ -3279,15 +3356,20 @@ export function checkAndConsumeFriendlyAcceptAd(
   actorKey: string,
   adProof?: string
 ): { ok: true } | { ok: false; error: string } {
-  const frCd = getFriendlyCooldownSummary(db, actorKey);
-  if (frCd.cooldownRemainingMs > 0) {
-    const err = `Перерыв между рекламами: подождите ещё ${fmtCooldownWords(frCd.cooldownRemainingMs)}.`;
-    recordAdFailure(registeredAdCtx, { stage: 'credit', category: 'cooldown', blockKey: 'friendly_accept', actorKey, detail: err });
-    return { ok: false, error: err };
+  const isMgram = isVerifiedMgramProof(adProof, 'friendly_accept', actorKey, actorKey.startsWith('club:') ? 'admin' : undefined);
+  if (!isMgram) {
+    const frCd = getFriendlyCooldownSummary(db, actorKey);
+    if (frCd.cooldownRemainingMs > 0) {
+      const err = `Перерыв между рекламами: подождите ещё ${fmtCooldownWords(frCd.cooldownRemainingMs)}.`;
+      recordAdFailure(registeredAdCtx, { stage: 'credit', category: 'cooldown', blockKey: 'friendly_accept', actorKey, detail: err });
+      return { ok: false, error: err };
+    }
   }
   const v = verifyAndConsumeAdProof(adProof, 'friendly_accept', actorKey, false, actorKey.startsWith('club:') ? 'admin' : undefined);
   if (!v.ok) return v;
-  ensureCategoryCooldownMap(db, 'friendly')[actorKey] = Date.now();
+  if (!isMgram) {
+    ensureCategoryCooldownMap(db, 'friendly')[actorKey] = Date.now();
+  }
   return { ok: true };
 }
 
@@ -4154,28 +4236,38 @@ export function buildNationalProposalAiLines(ntCurrent: any): {
 function executeSponsorCredit(
   ctx: AdServerContext,
   teamId: string,
-  sp: SponsorConfig
+  sp: SponsorConfig,
+  opts?: { isMgram?: boolean }
 ): { ok: true; approved: boolean; amount: number; newBudget: number; message: string; summary: any } | { ok: false; error: string } {
   const db = ctx.getDb();
   const st = ensureSponsorState(db, teamId);
   const currentViews = Number(st.views[sp.id] || 0);
-  if (currentViews >= sp.maxViews) {
-    return {
-      ok: false,
-      error: `Лимит показов у спонсора «${sp.name}» исчерпан (${sp.maxViews}/${sp.maxViews}) в этом 24-часовом цикле.`,
-    };
-  }
-  const cdLeft = getCooldownLeftMs(st.lastAdAt[sp.id]);
-  if (cdLeft > 0) {
-    return {
-      ok: false,
-      error: `Перерыв между рекламами у спонсора «${sp.name}»: подождите ещё ${fmtCooldownWords(cdLeft)}.`,
-    };
+  const isMgram = !!opts?.isMgram;
+  if (!isMgram) {
+    if (currentViews >= sp.maxViews) {
+      return {
+        ok: false,
+        error: `Лимит показов у спонсора «${sp.name}» исчерпан (${sp.maxViews}/${sp.maxViews}) в этом 24-часовом цикле.`,
+      };
+    }
+    const cdLeft = getCooldownLeftMs(st.lastAdAt[sp.id]);
+    if (cdLeft > 0) {
+      return {
+        ok: false,
+        error: `Перерыв между рекламами у спонсора «${sp.name}»: подождите ещё ${fmtCooldownWords(cdLeft)}.`,
+      };
+    }
   }
   const now = Date.now();
   if (!st.cycleStartedAt) st.cycleStartedAt = now;
-  st.views[sp.id] = currentViews + 1;
-  st.lastAdAt[sp.id] = now;
+  if (!isMgram) {
+    st.views[sp.id] = currentViews + 1;
+    st.lastAdAt[sp.id] = now;
+  } else {
+    if (currentViews < sp.maxViews) st.views[sp.id] = currentViews + 1;
+    st.mgramViews ||= {};
+    st.mgramViews[sp.id] = Number(st.mgramViews[sp.id] || 0) + 1;
+  }
 
   const approved = Math.random() < sp.approvalRate;
   const t = ctx.team(teamId);
@@ -4193,8 +4285,8 @@ function executeSponsorCredit(
         teamId: t.id,
         amount: sp.rewardEur,
         type: 'sponsor_ad',
-        typeLabel: `Спонсор: ${sp.name}`,
-        description: `${sp.name} (${sp.formatLabel}): +€${sp.rewardEur.toLocaleString('ru-RU')}`,
+        typeLabel: `Спонсор: ${sp.name}${isMgram ? ' (MGRAM)' : ''}`,
+        description: `${sp.name} (${isMgram ? 'MGRAM' : sp.formatLabel}): +€${sp.rewardEur.toLocaleString('ru-RU')}`,
         date: nowIso,
       });
     }
@@ -4205,7 +4297,7 @@ function executeSponsorCredit(
   st.history.unshift({
     id: 'sph_' + ctx.uid(),
     sponsorId: sp.id,
-    sponsorName: sp.name,
+    sponsorName: isMgram ? `${sp.name} · MGRAM` : sp.name,
     approved,
     amount: approved ? sp.rewardEur : 0,
     date: nowIso,
@@ -4225,11 +4317,11 @@ function executeSponsorCredit(
   pushAdEvent(ctx, {
     type: 'credit',
     blockKey: sp.blockKey,
-    blockId: blocks[sp.blockKey] || sp.blockKey,
+    blockId: isMgram ? 'mgram' : (blocks[sp.blockKey] || sp.blockKey),
     actorKey: `club:${teamId}`,
     detail: approved
-      ? `Спонсор «${sp.name}» одобрил выплату +€${sp.rewardEur.toLocaleString('ru-RU')}`
-      : `Спонсор «${sp.name}» отклонил выплату (шанс 5%), показ ${st.views[sp.id]}/${sp.maxViews} засчитан`,
+      ? `Спонсор «${sp.name}»${isMgram ? ' (MGRAM)' : ''} одобрил выплату +€${sp.rewardEur.toLocaleString('ru-RU')}`
+      : `Спонсор «${sp.name}»${isMgram ? ' (MGRAM)' : ''} отклонил выплату (шанс 5%), показ засчитан`,
     eur: approved ? sp.rewardEur : 0,
   });
 
@@ -4250,7 +4342,8 @@ function executeSponsorCredit(
 function executeCoinsCredit(
   ctx: AdServerContext,
   actorKey: string,
-  blockKey: 'coins_short' | 'coins_banner' | 'coins_long'
+  blockKey: 'coins_short' | 'coins_banner' | 'coins_long',
+  opts?: { isMgram?: boolean }
 ): { ok: true; coinsAdded: number; coins: number; message: string } | { ok: false; error: string } {
   const db = ctx.getDb();
   const rewardMap: Record<string, number> = { coins_short: 1, coins_banner: 2, coins_long: 3 };
@@ -4260,23 +4353,31 @@ function executeCoinsCredit(
   const wallet = ensureWallet(db, actorKey);
   const maxViews = PREDICTION_AD_MAX_PER_CYCLE;
   const cur = Number(wallet.adCounts[blockKey] || 0);
-  if (cur >= maxViews) {
-    return {
-      ok: false,
-      error: `Достигнут лимит рекламного блока (${maxViews}/${maxViews} за 24 часа). Выберите другой формат или дождитесь сброса.`,
-    };
-  }
-  const cdLeft = getCooldownLeftMs(wallet.lastAdAt[blockKey]);
-  if (cdLeft > 0) {
-    return {
-      ok: false,
-      error: `Перерыв между рекламами: подождите ещё ${fmtCooldownWords(cdLeft)}.`,
-    };
+  const isMgram = !!opts?.isMgram;
+  if (!isMgram) {
+    if (cur >= maxViews) {
+      return {
+        ok: false,
+        error: `Достигнут лимит рекламного блока (${maxViews}/${maxViews} за 24 часа). Выберите другой формат или дождитесь сброса.`,
+      };
+    }
+    const cdLeft = getCooldownLeftMs(wallet.lastAdAt[blockKey]);
+    if (cdLeft > 0) {
+      return {
+        ok: false,
+        error: `Перерыв между рекламами: подождите ещё ${fmtCooldownWords(cdLeft)}.`,
+      };
+    }
   }
   const now = Date.now();
   if (!wallet.cycleStartedAt) wallet.cycleStartedAt = now;
-  wallet.adCounts[blockKey] = cur + 1;
-  wallet.lastAdAt[blockKey] = now;
+  if (!isMgram) {
+    wallet.adCounts[blockKey] = cur + 1;
+    wallet.lastAdAt[blockKey] = now;
+  } else {
+    wallet.mgramCounts ||= {};
+    wallet.mgramCounts[blockKey] = Number(wallet.mgramCounts[blockKey] || 0) + 1;
+  }
   wallet.coins = roundCoins(Number(wallet.coins || 0) + reward);
   wallet.totalEarnedCoins = roundCoins(Number(wallet.totalEarnedCoins || 0) + reward);
 
@@ -4288,9 +4389,9 @@ function executeCoinsCredit(
   pushAdEvent(ctx, {
     type: 'credit',
     blockKey,
-    blockId: blocks[blockKey] || blockKey,
+    blockId: isMgram ? 'mgram' : (blocks[blockKey] || blockKey),
     actorKey,
-    detail: `Начислено +${reward} мон. за рекламу прогнозов (баланс: ${wallet.coins})`,
+    detail: `Начислено +${reward} мон. за рекламу ${isMgram ? 'MGRAM ' : ''}прогнозов (баланс: ${wallet.coins})`,
     coins: reward,
   });
 
@@ -4300,7 +4401,7 @@ function executeCoinsCredit(
     ok: true,
     coinsAdded: reward,
     coins: wallet.coins,
-    message: `Начислено +${reward} ${reward === 1 ? 'монета' : 'монеты'} за просмотр рекламы!`,
+    message: `Начислено +${reward} ${reward === 1 ? 'монета' : 'монеты'} за просмотр рекламы${isMgram ? ' MGRAM' : ''}!`,
   };
 }
 
@@ -4458,13 +4559,28 @@ function resolveFlyeroTgId(ctx: AdServerContext, req: any): {
 
 function getFlyeroSettings(ctx: AdServerContext, db: any) {
   const apiKey = String(ctx.getFlyeroApiKey?.() || '').trim();
-  const s = db?.settings || {};
+  db.settings ||= {};
+  const s = db.settings;
+  if (!s.flyeroIntervalMigrated24) {
+    if (s.flyeroIntervalHours === 4) {
+      s.flyeroIntervalHours = DEFAULT_FLYERO_INTERVAL_HOURS;
+    }
+    s.flyeroIntervalMigrated24 = true;
+  }
   const enabled = s.flyeroEnabled !== false;
   const intervalHoursRaw = Number(s.flyeroIntervalHours ?? DEFAULT_FLYERO_INTERVAL_HOURS);
   const intervalHours = Number.isFinite(intervalHoursRaw) ? Math.max(0, Math.min(168, intervalHoursRaw)) : DEFAULT_FLYERO_INTERVAL_HOURS;
   const requireOutsideTg = !!s.requireFlyeroOutsideTg;
   const keyMasked = !apiKey ? '' : (apiKey.length <= 8 ? '••••' : `${apiKey.slice(0, 3)}••••${apiKey.slice(-4)}`);
   return { apiKey, configured: !!apiKey, keyMasked, enabled, intervalHours, requireOutsideTg };
+}
+
+function getMgramSettings(ctx: AdServerContext, db: any) {
+  const apiKey = String(ctx.getMgramApiKey?.() || '').trim();
+  const s = db?.settings || {};
+  const enabled = s.mgramEnabled !== false;
+  const keyMasked = !apiKey ? '' : (apiKey.length <= 8 ? '••••' : `${apiKey.slice(0, 3)}••••${apiKey.slice(-4)}`);
+  return { apiKey, configured: !!apiKey, keyMasked, enabled, cooldownMs: MGRAM_COOLDOWN_MS };
 }
 
 function normalizeFlyeroTasks(rawResult: any): FlyeroTaskNormalized[] {
@@ -5004,7 +5120,7 @@ export function registerAdsAndPredictionsRoutes(app: Express, ctx: AdServerConte
     const apiRes = await callFlyeroApi(cfg.apiKey, 'get_tasks', {
       user_id: tgIdNum,
       ...(tgLang ? { language_code: tgLang } : {}),
-      limit: 10,
+      limit: FLYERO_TASKS_LIMIT,
     });
 
     if (!apiRes.ok) {
@@ -5032,8 +5148,8 @@ export function registerAdsAndPredictionsRoutes(app: Express, ctx: AdServerConte
       });
     }
 
-    const tasks = normalizeFlyeroTasks(apiRes.data?.result);
-    const incomplete = tasks.filter((t) => !t.completed && t.links.length > 0);
+    const tasks = normalizeFlyeroTasks(apiRes.data?.result).slice(0, FLYERO_TASKS_LIMIT);
+    const incomplete = tasks.filter((t) => !t.completed && t.links.length > 0).slice(0, FLYERO_TASKS_LIMIT);
     if (!incomplete.length) {
       const expiresAt = grantFlyeroPass(db, passKey, tgIdStr, cfg.intervalHours, now);
       dbStat.lastAt = now;
@@ -5202,7 +5318,7 @@ export function registerAdsAndPredictionsRoutes(app: Express, ctx: AdServerConte
     const tasksRes = await callFlyeroApi(cfg.apiKey, 'get_tasks', {
       user_id: tgIdNum,
       ...(resolved.tgLang ? { language_code: resolved.tgLang } : {}),
-      limit: 10,
+      limit: FLYERO_TASKS_LIMIT,
     });
 
     if (!tasksRes.ok) {
@@ -5218,7 +5334,7 @@ export function registerAdsAndPredictionsRoutes(app: Express, ctx: AdServerConte
       return res.json({ ok: 1, passed: true, apiUnavailable: true, intervalHours: cfg.intervalHours, tasks: [] });
     }
 
-    const remaining = normalizeFlyeroTasks(tasksRes.data?.result).filter((t) => !t.completed && t.links.length > 0);
+    const remaining = normalizeFlyeroTasks(tasksRes.data?.result).slice(0, FLYERO_TASKS_LIMIT).filter((t) => !t.completed && t.links.length > 0).slice(0, FLYERO_TASKS_LIMIT);
     db.flyeroPasses ||= {};
 
     if (!remaining.length) {
@@ -5286,9 +5402,9 @@ export function registerAdsAndPredictionsRoutes(app: Express, ctx: AdServerConte
       const tRes = await callFlyeroApi(cfg.apiKey, 'get_tasks', {
         user_id: tgIdNum,
         ...(tgLang ? { language_code: tgLang } : {}),
-        limit: 10,
+        limit: FLYERO_TASKS_LIMIT,
       });
-      if (tRes.ok) tasksCount = normalizeFlyeroTasks(tRes.data?.result).length;
+      if (tRes.ok) tasksCount = normalizeFlyeroTasks(tRes.data?.result).slice(0, FLYERO_TASKS_LIMIT).length;
     }
     const details = [
       botType ? `тип: ${botType}` : '',
@@ -5720,6 +5836,412 @@ export function registerAdsAndPredictionsRoutes(app: Express, ctx: AdServerConte
     });
   });
 
+  // ─── MGRAM (api.mgram.biz) Unlimited 2s-Pause Ad Tasks & Webhook ───────────
+  interface PendingMgramSession {
+    token: string;
+    blockKey: string;
+    actorKey: string;
+    tgId: string;
+    taskIds: number[];
+    createdAt: number;
+    completed: boolean;
+    proofToken?: string;
+  }
+  const mgramSessions = new Map<string, PendingMgramSession>();
+  const mgramCooldowns = new Map<string, number>();
+
+  const pruneMgramSessions = () => {
+    const now = Date.now();
+    for (const [k, s] of mgramSessions.entries()) {
+      if (now - s.createdAt > 20 * 60 * 1000) mgramSessions.delete(k);
+    }
+    for (const [k, ts] of mgramCooldowns.entries()) {
+      if (now - ts > 60 * 1000) mgramCooldowns.delete(k);
+    }
+  };
+
+  async function callMgramApi(
+    apiKey: string,
+    method: 'GET' | 'POST',
+    endpointPath: '/bot' | '/tasks' | '/tasks/check',
+    bodyObj?: Record<string, any>
+  ): Promise<{ ok: boolean; status: number; data?: any; error?: string }> {
+    if (!apiKey) return { ok: false, status: 401, error: 'Токен MGRAM не настроен' };
+    try {
+      const resp = await fetch(`${MGRAM_BASE_URL}${endpointPath}`, {
+        method,
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        ...(method === 'POST' ? { body: JSON.stringify(bodyObj || {}) } : {}),
+        redirect: 'manual',
+        signal: AbortSignal.timeout(7000),
+      });
+      const text = await resp.text();
+      let json: any = null;
+      try {
+        json = text ? JSON.parse(text) : {};
+      } catch {
+        return { ok: false, status: resp.status, error: `MGRAM вернул некорректный ответ (${resp.status})` };
+      }
+      if (!resp.ok || json?.ok === false) {
+        const msg = String(json?.message || json?.error?.message || json?.error || `MGRAM HTTP ${resp.status}`).slice(0, 220);
+        return { ok: false, status: resp.status, data: json, error: msg };
+      }
+      return { ok: true, status: resp.status, data: json };
+    } catch (err: any) {
+      return { ok: false, status: 502, error: String(err?.message || 'MGRAM API недоступен').slice(0, 200) };
+    }
+  }
+
+  function normalizeMgramTasks(rawTasks: any) {
+    if (!Array.isArray(rawTasks)) return [];
+    const out: Array<{
+      id: number;
+      type: string;
+      title: string;
+      username: string;
+      link: string;
+      buttonText: string;
+      completed: boolean;
+    }> = [];
+    for (const item of rawTasks) {
+      if (!item || typeof item !== 'object') continue;
+      const numId = Number(item.id);
+      if (!Number.isFinite(numId) || numId <= 0) continue;
+      const username = String(item.username || '').replace(/^@/, '').trim();
+      const rawLink = isSafeOutboundExternalUrl(item.link || item.url);
+      const link = rawLink || (/^[A-Za-z0-9_]{3,64}$/.test(username) ? `https://t.me/${username}` : '');
+      const statusLow = String(item.status || '').trim().toLowerCase();
+      const completed = item.earned === true || ['completed', 'done', 'subscribed', 'ok', 'success'].includes(statusLow);
+      out.push({
+        id: Math.trunc(numId),
+        type: String(item.type || 'channel').trim().slice(0, 40),
+        title: String(item.title || item.name || 'Задание MGRAM').trim().slice(0, 140) || 'Задание MGRAM',
+        username,
+        link,
+        buttonText: String(item.button_text || 'Перейти').trim().slice(0, 60) || 'Перейти',
+        completed,
+      });
+    }
+    return out;
+  }
+
+  function issueMgramProofToken(db: any, blockKey: string, actorKey: string, tgId: string, now = Date.now()): string {
+    pruneAdSessions();
+    const token = 'mg_' + crypto.randomBytes(18).toString('hex');
+    adSessions.set(token, {
+      token,
+      blockKey,
+      blockId: 'mgram',
+      source: 'mgram',
+      actorKey,
+      tgId,
+      startedAt: now,
+      minWatchMs: 0,
+      requiresClick: true,
+      clicked: true,
+      verified: true,
+      verifiedAt: now,
+      s2sConfirmed: true,
+      consumed: false,
+    });
+    mgramCooldowns.set(actorKey, now);
+    const dbStat = ensureDbAdStat(db, blockKey);
+    dbStat.mgramCompleted = Number(dbStat.mgramCompleted || 0) + 1;
+    dbStat.lastAt = now;
+    const mgGlobal = ensureDbAdStat(db, 'mgram_global');
+    mgGlobal.completed = Number(mgGlobal.completed || 0) + 1;
+    mgGlobal.lastAt = now;
+    return token;
+  }
+
+  app.post('/api/ads/mgram/start', async (req: any, res) => {
+    pruneMgramSessions();
+    const db = ctx.getDb();
+    const cfg = getMgramSettings(ctx, db);
+    if (!cfg.configured || !cfg.enabled) {
+      return ctx.fail(res, 'Реклама MGRAM сейчас не настроена или отключена администратором.');
+    }
+    const blockKey = String(req.body?.blockKey || '').trim();
+    const def = ADSGRAM_BLOCKS.find((b) => b.key === blockKey);
+    if (!def) {
+      return ctx.fail(res, 'Неизвестный рекламный блок.');
+    }
+
+    const actor = resolveActor(req);
+    const now = Date.now();
+    const lastMgAt = Number(mgramCooldowns.get(actor.actorKey) || 0);
+    const cdLeft = lastMgAt ? Math.max(0, lastMgAt + MGRAM_COOLDOWN_MS - now) : 0;
+    if (cdLeft > 0) {
+      return res.status(429).json({
+        error: `Перерыв MGRAM 2 секунды — подождите ${Math.max(1, Math.ceil(cdLeft / 1000))} сек.`,
+        cooldownRemainingMs: cdLeft,
+      });
+    }
+
+    const { tgIdStr, tgIdNum, tgLang, hints } = resolveFlyeroTgId(ctx, req);
+    if (!tgIdNum || !Number.isFinite(tgIdNum)) {
+      return ctx.fail(res, 'Для выполнения рекламы MGRAM откройте игру в Telegram Mini App или привяжите Telegram к аккаунту.');
+    }
+
+    const rawInit = typeof req.body?.tgInitData === 'string' ? req.body.tgInitData.trim() : '';
+    const firstName = String(req.body?.tgUser?.first_name || hints.name || '').trim().slice(0, 64);
+    const username = String(req.body?.tgUser?.username || hints.username || '').replace(/^@/, '').trim().slice(0, 64);
+    const isPremium = typeof req.body?.tgUser?.is_premium === 'boolean' ? req.body.tgUser.is_premium : undefined;
+
+    const apiRes = await callMgramApi(cfg.apiKey, 'POST', '/tasks', {
+      user_id: Math.trunc(tgIdNum),
+      limit: 3,
+      ...(tgLang ? { language_code: tgLang } : {}),
+      ...(firstName ? { first_name: firstName } : {}),
+      ...(username ? { username } : {}),
+      ...(isPremium !== undefined ? { is_premium: isPremium } : {}),
+      ...(rawInit ? { init_data: rawInit.slice(0, 4096) } : {}),
+    });
+
+    if (!apiRes.ok) {
+      pushAdEvent(ctx, {
+        type: 'error',
+        blockKey,
+        blockId: 'mgram',
+        actorKey: actor.actorKey,
+        tgId: tgIdStr,
+        detail: `MGRAM /tasks ошибка: ${apiRes.error}`,
+      });
+      return ctx.fail(res, `Сервис MGRAM временно недоступен: ${apiRes.error}`);
+    }
+
+    const payload = apiRes.data?.data || {};
+    const statusStr = String(payload.status || '').trim().toLowerCase();
+    const reasonStr = String(payload.reason || '').trim().toLowerCase();
+    const tasks = normalizeMgramTasks(payload.tasks);
+    const incomplete = tasks.filter((t) => !t.completed && t.link);
+
+    if (payload.skip === true || statusStr === 'completed' || (incomplete.length === 0 && (reasonStr === 'all_done' || tasks.length > 0))) {
+      const adProof = issueMgramProofToken(db, blockKey, actor.actorKey, tgIdStr, now);
+      pushAdEvent(ctx, {
+        type: 'complete',
+        blockKey,
+        blockId: 'mgram',
+        actorKey: actor.actorKey,
+        tgId: tgIdStr,
+        detail: `MGRAM пропустил/подтвердил сразу (${statusStr || 'skip'}) — выдано подтверждение`,
+      });
+      return res.json({
+        ok: 1,
+        completed: true,
+        skip: true,
+        adProof,
+        cooldownMs: MGRAM_COOLDOWN_MS,
+        tasks: [],
+      });
+    }
+
+    if (!incomplete.length) {
+      return ctx.fail(res, 'В MGRAM сейчас нет доступных офферов для вашего аккаунта — попробуйте чуть позже или используйте Adsgram.');
+    }
+
+    const sessionToken = 'mgs_' + crypto.randomBytes(14).toString('hex');
+    mgramSessions.set(sessionToken, {
+      token: sessionToken,
+      blockKey,
+      actorKey: actor.actorKey,
+      tgId: tgIdStr,
+      taskIds: incomplete.map((t) => t.id),
+      createdAt: now,
+      completed: false,
+    });
+    const mgStat = ensureDbAdStat(db, 'mgram_global');
+    mgStat.shown = Number(mgStat.shown || 0) + 1;
+    mgStat.lastAt = now;
+    pushAdEvent(ctx, {
+      type: 'start',
+      blockKey,
+      blockId: 'mgram',
+      actorKey: actor.actorKey,
+      tgId: tgIdStr,
+      detail: `Показаны задания MGRAM (${incomplete.length} шт.)`,
+    });
+
+    return res.json({
+      ok: 1,
+      completed: false,
+      sessionToken,
+      cooldownMs: MGRAM_COOLDOWN_MS,
+      tasks: incomplete.map((t) => ({
+        id: t.id,
+        type: t.type,
+        title: t.title,
+        username: t.username,
+        link: t.link,
+        buttonText: t.buttonText,
+      })),
+    });
+  });
+
+  app.post('/api/ads/mgram/check', async (req: any, res) => {
+    pruneMgramSessions();
+    const db = ctx.getDb();
+    const cfg = getMgramSettings(ctx, db);
+    if (!cfg.configured || !cfg.enabled) {
+      return ctx.fail(res, 'Реклама MGRAM отключена.');
+    }
+    const token = String(req.body?.sessionToken || '').trim();
+    const sess = token ? mgramSessions.get(token) : undefined;
+    if (!sess) {
+      return ctx.fail(res, 'Сессия MGRAM не найдена или истекла. Запустите задание заново.');
+    }
+    const actor = resolveActor(req);
+    const { tgIdStr, tgLang } = resolveFlyeroTgId(ctx, req);
+    if (sess.actorKey !== actor.actorKey && !(sess.tgId && sess.tgId === tgIdStr)) {
+      return ctx.fail(res, 'Сессия MGRAM принадлежит другому пользователю.');
+    }
+    if (sess.completed && sess.proofToken) {
+      const existingProof = adSessions.get(sess.proofToken);
+      if (existingProof && !existingProof.consumed) {
+        return res.json({
+          ok: 1,
+          completed: true,
+          adProof: sess.proofToken,
+          cooldownMs: MGRAM_COOLDOWN_MS,
+        });
+      }
+      return ctx.fail(res, 'Подтверждение этой сессии MGRAM уже использовано.');
+    }
+
+    const now = Date.now();
+    const apiRes = await callMgramApi(cfg.apiKey, 'POST', '/tasks/check', {
+      user_id: Math.trunc(Number(sess.tgId)),
+      ...(sess.taskIds.length ? { task_ids: sess.taskIds } : {}),
+      ...(tgLang ? { language_code: tgLang } : {}),
+    });
+
+    if (!apiRes.ok) {
+      return ctx.fail(res, `Ошибка проверки MGRAM: ${apiRes.error}`);
+    }
+
+    const payload = apiRes.data?.data || {};
+    const statusStr = String(payload.status || '').trim().toLowerCase();
+    const tasks = normalizeMgramTasks(payload.tasks);
+    const incomplete = tasks.filter((t) => !t.completed && t.link);
+    const allTargetEarned =
+      sess.taskIds.length > 0 &&
+      tasks.length > 0 &&
+      sess.taskIds.every((id) => {
+        const found = tasks.find((t) => t.id === id);
+        return !found || found.completed;
+      });
+
+    if (payload.skip === true || statusStr === 'completed' || (incomplete.length === 0 && (allTargetEarned || tasks.length === 0))) {
+      sess.completed = true;
+      const adProof = issueMgramProofToken(db, sess.blockKey, sess.actorKey, sess.tgId, now);
+      sess.proofToken = adProof;
+      pushAdEvent(ctx, {
+        type: 'complete',
+        blockKey: sess.blockKey,
+        blockId: 'mgram',
+        actorKey: sess.actorKey,
+        tgId: sess.tgId,
+        detail: `MGRAM подтвердил выполнение задания (${sess.blockKey})`,
+      });
+      return res.json({
+        ok: 1,
+        completed: true,
+        adProof,
+        cooldownMs: MGRAM_COOLDOWN_MS,
+      });
+    }
+
+    return res.json({
+      ok: 1,
+      completed: false,
+      cooldownMs: MGRAM_COOLDOWN_MS,
+      tasks: incomplete.map((t) => ({
+        id: t.id,
+        type: t.type,
+        title: t.title,
+        username: t.username,
+        link: t.link,
+        buttonText: t.buttonText,
+      })),
+      message: 'Задание ещё не выполнено. Перейдите по ссылке, выполните условие и нажмите «Проверить».',
+    });
+  });
+
+  const handleMgramWebhook = (req: any, res: any) => {
+    pruneMgramSessions();
+    const db = ctx.getDb();
+    const cfg = getMgramSettings(ctx, db);
+    if (!cfg.configured) {
+      return res.status(503).json({ ok: false, error: 'MGRAM API key not configured' });
+    }
+    const sigHeader = String(req.headers['x-mgram-signature'] || '').trim();
+    const tsHeader = String(req.headers['x-mgram-timestamp'] || '').trim();
+    if (!sigHeader || !tsHeader) {
+      return res.status(401).json({ ok: false, error: 'Missing MGRAM signature headers' });
+    }
+    const tsNum = Number(tsHeader);
+    if (!Number.isFinite(tsNum)) {
+      return res.status(401).json({ ok: false, error: 'Invalid MGRAM timestamp' });
+    }
+    const tsMs = tsNum < 1e12 ? tsNum * 1000 : tsNum;
+    if (Math.abs(Date.now() - tsMs) > 5 * 60 * 1000) {
+      return res.status(401).json({ ok: false, error: 'Expired MGRAM webhook timestamp' });
+    }
+    const rawBody = typeof req.rawBody === 'string' ? req.rawBody : JSON.stringify(req.body || {});
+    const expectedHex = crypto.createHmac('sha256', cfg.apiKey).update(`${tsHeader}.${rawBody}`).digest('hex');
+    const providedHex = sigHeader.replace(/^sha256=/i, '').trim().toLowerCase();
+    if (
+      providedHex.length !== expectedHex.length ||
+      !/^[a-f0-9]+$/.test(providedHex) ||
+      !crypto.timingSafeEqual(Buffer.from(providedHex, 'hex'), Buffer.from(expectedHex, 'hex'))
+    ) {
+      return res.status(403).json({ ok: false, error: 'Invalid MGRAM signature' });
+    }
+
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const uid = String(body.user_id || body.data?.user_id || '').replace(/[^0-9]/g, '').slice(0, 24);
+    const taskId = Number(body.task_id || body.data?.task_id || 0);
+    if (uid) {
+      pushAdEvent(ctx, {
+        type: 's2s',
+        blockKey: 'mgram_global',
+        blockId: 'mgram',
+        actorKey: `user:tg_${uid}`,
+        tgId: uid,
+        detail: `MGRAM webhook (${String(body.event || body.type || 'task')}${taskId ? ` #${taskId}` : ''})`,
+      });
+    }
+    return res.status(200).json({ ok: true });
+  };
+
+  app.get('/api/ads/mgram/webhook', (_req, res) => {
+    res.json({ ok: true, service: 'mgram-webhook' });
+  });
+  app.post('/api/ads/mgram/webhook', handleMgramWebhook);
+
+  app.post('/api/admin/ads/mgram/test', ctx.admin, async (_req, res) => {
+    const db = ctx.getDb();
+    const cfg = getMgramSettings(ctx, db);
+    if (!cfg.configured) {
+      return ctx.fail(res, 'Токен MGRAM не найден. Добавьте "mgramApiKey" в файл секретов или настройки.');
+    }
+    const botRes = await callMgramApi(cfg.apiKey, 'GET', '/bot');
+    if (!botRes.ok) {
+      return ctx.fail(res, `MGRAM API ответил с ошибкой: ${botRes.error}`);
+    }
+    const botData = botRes.data?.data || {};
+    const uname = botData.username ? `@${String(botData.username).replace(/^@/, '')}` : '';
+    res.json({
+      ok: 1,
+      bot: botData,
+      message: `MGRAM API подключён${uname ? ` (${uname})` : ''}!`,
+    });
+  });
+
   // ─── Adsgram SDK Fallback Proxy & Config ─────────────────────────────────────
   let cachedAdsgramSdkJs = '';
   let cachedAdsgramSdkAt = 0;
@@ -5868,6 +6390,7 @@ export function registerAdsAndPredictionsRoutes(app: Express, ctx: AdServerConte
     for (const def of ADSGRAM_BLOCKS) {
       configuredBlocks[def.key] = isConfiguredAdsgramBlockId(def, blocks[def.key]);
     }
+    const mgramCfg = getMgramSettings(ctx, db);
     res.json({
       blocks,
       configuredBlocks,
@@ -5875,6 +6398,11 @@ export function registerAdsAndPredictionsRoutes(app: Express, ctx: AdServerConte
       defs: ADSGRAM_BLOCKS,
       sponsors: SPONSORS,
       seasonPrizes: SEASON_PRIZES,
+      mgram: {
+        configured: mgramCfg.configured,
+        enabled: mgramCfg.enabled,
+        cooldownMs: MGRAM_COOLDOWN_MS,
+      },
     });
   });
 
@@ -6502,21 +7030,24 @@ export function registerAdsAndPredictionsRoutes(app: Express, ctx: AdServerConte
     const actor = resolveActor(req);
     const st = ensureSponsorState(db, req.tid);
     const currentViews = Number(st.views[sp.id] || 0);
-    if (currentViews >= sp.maxViews) {
-      const err = `Лимит показов у спонсора «${sp.name}» исчерпан (${sp.maxViews}/${sp.maxViews}) в этом 24-часовом цикле.`;
-      recordAdFailure(ctx, { stage: 'credit', category: 'limit', blockKey: sp.blockKey, actorKey: actor.actorKey, detail: err });
-      return ctx.fail(res, err);
-    }
-    const spCdLeft = getCooldownLeftMs(st.lastAdAt[sp.id]);
-    if (spCdLeft > 0) {
-      const err = `Перерыв между рекламами у спонсора «${sp.name}»: подождите ещё ${fmtCooldownWords(spCdLeft)}.`;
-      recordAdFailure(ctx, { stage: 'credit', category: 'cooldown', blockKey: sp.blockKey, actorKey: actor.actorKey, detail: err });
-      return ctx.fail(res, err);
+    const isMgram = isVerifiedMgramProof(req.body?.adProof, sp.blockKey, actor.actorKey, req.me?.role);
+    if (!isMgram) {
+      if (currentViews >= sp.maxViews) {
+        const err = `Лимит показов у спонсора «${sp.name}» исчерпан (${sp.maxViews}/${sp.maxViews}) в этом 24-часовом цикле.`;
+        recordAdFailure(ctx, { stage: 'credit', category: 'limit', blockKey: sp.blockKey, actorKey: actor.actorKey, detail: err });
+        return ctx.fail(res, err);
+      }
+      const spCdLeft = getCooldownLeftMs(st.lastAdAt[sp.id]);
+      if (spCdLeft > 0) {
+        const err = `Перерыв между рекламами у спонсора «${sp.name}»: подождите ещё ${fmtCooldownWords(spCdLeft)}.`;
+        recordAdFailure(ctx, { stage: 'credit', category: 'cooldown', blockKey: sp.blockKey, actorKey: actor.actorKey, detail: err });
+        return ctx.fail(res, err);
+      }
     }
     const v = verifyAndConsumeAdProof(req.body?.adProof, sp.blockKey, actor.actorKey, false, req.me?.role);
     if (!v.ok) return ctx.fail(res, v.error);
 
-    const credit = executeSponsorCredit(ctx, req.tid, sp);
+    const credit = executeSponsorCredit(ctx, req.tid, sp, { isMgram });
     if (!credit.ok) return ctx.fail(res, credit.error);
     res.json(credit);
   });
@@ -6531,16 +7062,19 @@ export function registerAdsAndPredictionsRoutes(app: Express, ctx: AdServerConte
       recordAdFailure(ctx, { stage: 'credit', category: 'other', blockKey: 'rfs_bonus', actorKey: actor.actorKey, detail: err, userMistake: err, howToFix: `Досмотрите все ${RFS_REQUIRED_VIEWS} реклам у 3 спонсоров перед получением бонуса РФС.` });
       return ctx.fail(res, err);
     }
-    if (Number(st.rfsExtraViews || 0) >= 30) {
-      const err = 'Достигнут лимит блока Adsgram для бонуса РФС (30/30). Дождитесь 24-часового сброса.';
-      recordAdFailure(ctx, { stage: 'credit', category: 'limit', blockKey: 'rfs_bonus', actorKey: actor.actorKey, detail: err });
-      return ctx.fail(res, err);
-    }
-    const rfsCdLeft = getCooldownLeftMs(st.lastAdAt.rfs);
-    if (rfsCdLeft > 0) {
-      const err = `Перерыв между рекламами РФС: подождите ещё ${fmtCooldownWords(rfsCdLeft)}.`;
-      recordAdFailure(ctx, { stage: 'credit', category: 'cooldown', blockKey: 'rfs_bonus', actorKey: actor.actorKey, detail: err });
-      return ctx.fail(res, err);
+    const isMgram = isVerifiedMgramProof(req.body?.adProof, 'rfs_bonus', actor.actorKey, req.me?.role);
+    if (!isMgram) {
+      if (Number(st.rfsExtraViews || 0) >= 30) {
+        const err = 'Достигнут лимит блока Adsgram для бонуса РФС (30/30). Дождитесь 24-часового сброса.';
+        recordAdFailure(ctx, { stage: 'credit', category: 'limit', blockKey: 'rfs_bonus', actorKey: actor.actorKey, detail: err });
+        return ctx.fail(res, err);
+      }
+      const rfsCdLeft = getCooldownLeftMs(st.lastAdAt.rfs);
+      if (rfsCdLeft > 0) {
+        const err = `Перерыв между рекламами РФС: подождите ещё ${fmtCooldownWords(rfsCdLeft)}.`;
+        recordAdFailure(ctx, { stage: 'credit', category: 'cooldown', blockKey: 'rfs_bonus', actorKey: actor.actorKey, detail: err });
+        return ctx.fail(res, err);
+      }
     }
     const v = verifyAndConsumeAdProof(req.body?.adProof, 'rfs_bonus', actor.actorKey, false, req.me?.role);
     if (!v.ok) return ctx.fail(res, v.error);
@@ -6550,9 +7084,13 @@ export function registerAdsAndPredictionsRoutes(app: Express, ctx: AdServerConte
     const reward = 1000;
     const isActivation = !st.rfsClaimed;
     st.rfsClaimed = true;
-    st.rfsExtraViews = Number(st.rfsExtraViews || 0) + 1;
+    if (!isMgram) {
+      st.rfsExtraViews = Number(st.rfsExtraViews || 0) + 1;
+      st.lastAdAt.rfs = Date.now();
+    } else {
+      st.rfsMgramViews = Number(st.rfsMgramViews || 0) + 1;
+    }
     st.rfsEarnedEur = Number(st.rfsEarnedEur || 0) + reward;
-    st.lastAdAt.rfs = Date.now();
     const nowIso = new Date().toISOString();
 
     if (t) {
@@ -6926,6 +7464,10 @@ export function registerAdsAndPredictionsRoutes(app: Express, ctx: AdServerConte
         cooldownRemainingMs: linkniPredCdLeft,
         nextAvailableAt: linkniPredCdLeft > 0 ? now + linkniPredCdLeft : null,
       },
+      mgram: (() => {
+        const mg = getMgramSettings(ctx, db);
+        return { configured: mg.configured, enabled: mg.enabled, cooldownMs: MGRAM_COOLDOWN_MS };
+      })(),
       markets: PREDICTION_MARKETS,
       fixtures: openFixtures,
       myPredictions,
@@ -6951,22 +7493,25 @@ export function registerAdsAndPredictionsRoutes(app: Express, ctx: AdServerConte
     const wallet = ensureWallet(db, actor.actorKey);
     const maxViews = PREDICTION_AD_MAX_PER_CYCLE;
     const cur = Number(wallet.adCounts[blockKey] || 0);
-    if (cur >= maxViews) {
-      const err = `Достигнут лимит рекламного блока (${maxViews}/${maxViews} за 24 часа). Выберите другой формат или дождитесь сброса.`;
-      recordAdFailure(ctx, { stage: 'credit', category: 'limit', blockKey, actorKey: actor.actorKey, detail: err });
-      return ctx.fail(res, err);
-    }
-    const cdLeft = getCooldownLeftMs(wallet.lastAdAt[blockKey]);
-    if (cdLeft > 0) {
-      const err = `Перерыв между рекламами: подождите ещё ${fmtCooldownWords(cdLeft)}.`;
-      recordAdFailure(ctx, { stage: 'credit', category: 'cooldown', blockKey, actorKey: actor.actorKey, detail: err });
-      return ctx.fail(res, err);
+    const isMgram = isVerifiedMgramProof(req.body?.adProof, blockKey, actor.actorKey, req.me?.role);
+    if (!isMgram) {
+      if (cur >= maxViews) {
+        const err = `Достигнут лимит рекламного блока (${maxViews}/${maxViews} за 24 часа). Выберите другой формат или дождитесь сброса.`;
+        recordAdFailure(ctx, { stage: 'credit', category: 'limit', blockKey, actorKey: actor.actorKey, detail: err });
+        return ctx.fail(res, err);
+      }
+      const cdLeft = getCooldownLeftMs(wallet.lastAdAt[blockKey]);
+      if (cdLeft > 0) {
+        const err = `Перерыв между рекламами: подождите ещё ${fmtCooldownWords(cdLeft)}.`;
+        recordAdFailure(ctx, { stage: 'credit', category: 'cooldown', blockKey, actorKey: actor.actorKey, detail: err });
+        return ctx.fail(res, err);
+      }
     }
 
-    const v = verifyAndConsumeAdProof(req.body?.adProof, blockKey, actor.actorKey, false);
+    const v = verifyAndConsumeAdProof(req.body?.adProof, blockKey, actor.actorKey, false, req.me?.role);
     if (!v.ok) return ctx.fail(res, v.error);
 
-    const credit = executeCoinsCredit(ctx, actor.actorKey, blockKey);
+    const credit = executeCoinsCredit(ctx, actor.actorKey, blockKey, { isMgram });
     if (!credit.ok) return ctx.fail(res, credit.error);
     res.json(credit);
   });
@@ -7297,13 +7842,16 @@ export function registerAdsAndPredictionsRoutes(app: Express, ctx: AdServerConte
       return failPostAd('Этот игрок уже предложен на текущий сбор — вы можете поддержать его голосом.');
     }
 
-    const ntCheck = checkNationalAdAllowed(db, actor.actorKey, adBlockKey);
-    if (!ntCheck.ok) {
-      recordAdFailure(ctx, { stage: 'credit', blockKey: adBlockKey, actorKey: actor.actorKey, detail: ntCheck.error });
-      return ctx.fail(res, ntCheck.error);
+    const isMgramNt = isVerifiedMgramProof(req.body?.adProof, adBlockKey, actor.actorKey, req.me?.role);
+    if (!isMgramNt) {
+      const ntCheck = checkNationalAdAllowed(db, actor.actorKey, adBlockKey);
+      if (!ntCheck.ok) {
+        recordAdFailure(ctx, { stage: 'credit', blockKey: adBlockKey, actorKey: actor.actorKey, detail: ntCheck.error });
+        return ctx.fail(res, ntCheck.error);
+      }
     }
 
-    const v = verifyAndConsumeAdProof(req.body?.adProof, adBlockKey, actor.actorKey, false);
+    const v = verifyAndConsumeAdProof(req.body?.adProof, adBlockKey, actor.actorKey, false, req.me?.role);
     if (!v.ok) return ctx.fail(res, v.error);
 
     const prof = ensureOwnerProfile(ctx, actor.actorKey);
@@ -7317,7 +7865,7 @@ export function registerAdsAndPredictionsRoutes(app: Express, ctx: AdServerConte
       voters: [actor.actorKey],
       createdAt: new Date().toISOString(),
     });
-    recordNationalAdUsage(ctx, actor.actorKey, adBlockKey);
+    recordNationalAdUsage(ctx, actor.actorKey, adBlockKey, { isMgram: isMgramNt });
     ctx.save();
     res.json({
       ok: 1,
@@ -7356,18 +7904,21 @@ export function registerAdsAndPredictionsRoutes(app: Express, ctx: AdServerConte
       return failPostAd('Вы уже отдали свой голос за этого кандидата в текущем сборе.');
     }
 
-    const ntCheck = checkNationalAdAllowed(db, actor.actorKey, adBlockKey);
-    if (!ntCheck.ok) {
-      recordAdFailure(ctx, { stage: 'credit', blockKey: adBlockKey, actorKey: actor.actorKey, detail: ntCheck.error });
-      return ctx.fail(res, ntCheck.error);
+    const isMgramNt = isVerifiedMgramProof(req.body?.adProof, adBlockKey, actor.actorKey, req.me?.role);
+    if (!isMgramNt) {
+      const ntCheck = checkNationalAdAllowed(db, actor.actorKey, adBlockKey);
+      if (!ntCheck.ok) {
+        recordAdFailure(ctx, { stage: 'credit', blockKey: adBlockKey, actorKey: actor.actorKey, detail: ntCheck.error });
+        return ctx.fail(res, ntCheck.error);
+      }
     }
 
-    const v = verifyAndConsumeAdProof(req.body?.adProof, adBlockKey, actor.actorKey, false);
+    const v = verifyAndConsumeAdProof(req.body?.adProof, adBlockKey, actor.actorKey, false, req.me?.role);
     if (!v.ok) return ctx.fail(res, v.error);
 
     prop.voters.push(actor.actorKey);
     prop.votes = prop.voters.length;
-    recordNationalAdUsage(ctx, actor.actorKey, adBlockKey);
+    recordNationalAdUsage(ctx, actor.actorKey, adBlockKey, { isMgram: isMgramNt });
     ctx.save();
     res.json({
       ok: 1,
@@ -7408,13 +7959,16 @@ export function registerAdsAndPredictionsRoutes(app: Express, ctx: AdServerConte
       return failPostAd(`Сборная «${opponent}» уже есть в списке — проголосуйте за готовый вариант!`);
     }
 
-    const ntCheck = checkNationalAdAllowed(db, actor.actorKey, adBlockKey);
-    if (!ntCheck.ok) {
-      recordAdFailure(ctx, { stage: 'credit', blockKey: adBlockKey, actorKey: actor.actorKey, detail: ntCheck.error });
-      return ctx.fail(res, ntCheck.error);
+    const isMgramNt = isVerifiedMgramProof(req.body?.adProof, adBlockKey, actor.actorKey, req.me?.role);
+    if (!isMgramNt) {
+      const ntCheck = checkNationalAdAllowed(db, actor.actorKey, adBlockKey);
+      if (!ntCheck.ok) {
+        recordAdFailure(ctx, { stage: 'credit', blockKey: adBlockKey, actorKey: actor.actorKey, detail: ntCheck.error });
+        return ctx.fail(res, ntCheck.error);
+      }
     }
 
-    const v = verifyAndConsumeAdProof(req.body?.adProof, adBlockKey, actor.actorKey, false);
+    const v = verifyAndConsumeAdProof(req.body?.adProof, adBlockKey, actor.actorKey, false, req.me?.role);
     if (!v.ok) return ctx.fail(res, v.error);
 
     const prof = ensureOwnerProfile(ctx, actor.actorKey);
@@ -7428,7 +7982,7 @@ export function registerAdsAndPredictionsRoutes(app: Express, ctx: AdServerConte
       voters: [actor.actorKey],
       createdAt: new Date().toISOString(),
     });
-    recordNationalAdUsage(ctx, actor.actorKey, adBlockKey);
+    recordNationalAdUsage(ctx, actor.actorKey, adBlockKey, { isMgram: isMgramNt });
     ctx.save();
     res.json({
       ok: 1,
@@ -7458,18 +8012,21 @@ export function registerAdsAndPredictionsRoutes(app: Express, ctx: AdServerConte
       return failPostAd(`Вы уже голосовали за сборную «${prop.opponent}».`);
     }
 
-    const ntCheck = checkNationalAdAllowed(db, actor.actorKey, adBlockKey);
-    if (!ntCheck.ok) {
-      recordAdFailure(ctx, { stage: 'credit', blockKey: adBlockKey, actorKey: actor.actorKey, detail: ntCheck.error });
-      return ctx.fail(res, ntCheck.error);
+    const isMgramNt = isVerifiedMgramProof(req.body?.adProof, adBlockKey, actor.actorKey, req.me?.role);
+    if (!isMgramNt) {
+      const ntCheck = checkNationalAdAllowed(db, actor.actorKey, adBlockKey);
+      if (!ntCheck.ok) {
+        recordAdFailure(ctx, { stage: 'credit', blockKey: adBlockKey, actorKey: actor.actorKey, detail: ntCheck.error });
+        return ctx.fail(res, ntCheck.error);
+      }
     }
 
-    const v = verifyAndConsumeAdProof(req.body?.adProof, adBlockKey, actor.actorKey, false);
+    const v = verifyAndConsumeAdProof(req.body?.adProof, adBlockKey, actor.actorKey, false, req.me?.role);
     if (!v.ok) return ctx.fail(res, v.error);
 
     prop.voters.push(actor.actorKey);
     prop.votes = prop.voters.length;
-    recordNationalAdUsage(ctx, actor.actorKey, adBlockKey);
+    recordNationalAdUsage(ctx, actor.actorKey, adBlockKey, { isMgram: isMgramNt });
     ctx.save();
     res.json({
       ok: 1,
@@ -7989,10 +8546,13 @@ export function registerAdsAndPredictionsRoutes(app: Express, ctx: AdServerConte
     const baseUrl = String(ctx.getSiteUrl?.() || db.settings?.siteUrl || '').trim().replace(/\/+$/, '');
     const sdkRewardUrl = baseUrl ? `${baseUrl}/api/ads/sdk-reward?userid=[userId]` : '/api/ads/sdk-reward?userid=[userId]';
     const flyeroCfg = getFlyeroSettings(ctx, db);
+    const mgramCfg = getMgramSettings(ctx, db);
     const linkniCfg = getLinkniConfig(ctx, db);
     const flyeroWebhookUrl = baseUrl ? `${baseUrl}/api/ads/flyero/webhook` : '/api/ads/flyero/webhook';
+    const mgramWebhookUrl = baseUrl ? `${baseUrl}/api/ads/mgram/webhook` : '/api/ads/mgram/webhook';
     const linkniWebhookUrl = baseUrl ? `${baseUrl}/webhook` : '/webhook';
     const flyeroStat = db.adStats?.flyero_startup || {};
+    const mgramStat = db.adStats?.mgram_global || {};
     const linkniSpStat = db.adStats?.sponsor_linkni || {};
     const linkniPrStat = db.adStats?.coins_linkni || {};
 
@@ -8015,6 +8575,15 @@ export function registerAdsAndPredictionsRoutes(app: Express, ctx: AdServerConte
           completed: Number(flyeroStat.completed || 0),
           errors: Number(flyeroStat.errors || 0),
           passedUsersCount: db.flyeroPasses ? Object.keys(db.flyeroPasses).length : 0,
+        },
+        mgram: {
+          configured: mgramCfg.configured,
+          keyMasked: mgramCfg.keyMasked,
+          enabled: mgramCfg.enabled,
+          cooldownMs: MGRAM_COOLDOWN_MS,
+          webhookUrl: mgramWebhookUrl,
+          shown: Number(mgramStat.shown || 0),
+          completed: Number(mgramStat.completed || 0),
         },
         linkni: {
           enabled: linkniCfg.enabled,
@@ -8156,14 +8725,23 @@ export function registerAdsAndPredictionsRoutes(app: Express, ctx: AdServerConte
     } else if (typeof b.flyeroApiKey === 'string' && b.flyeroApiKey.trim() && !b.flyeroApiKey.includes('\u2022') && ctx.saveFlyeroApiKey) {
       ctx.saveFlyeroApiKey(b.flyeroApiKey.trim());
     }
+    if (b.mgramEnabled !== undefined) {
+      db.settings.mgramEnabled = !!b.mgramEnabled;
+    }
+    if (b.clearMgramApiKey && ctx.saveMgramApiKey) {
+      ctx.saveMgramApiKey('');
+    } else if (typeof b.mgramApiKey === 'string' && b.mgramApiKey.trim() && !b.mgramApiKey.includes('\u2022') && ctx.saveMgramApiKey) {
+      ctx.saveMgramApiKey(b.mgramApiKey.trim());
+    }
     ctx.save();
     res.json({
       ok: 1,
       adsgramBlocks: getAdsgramBlocks(db),
       requireAdsgramS2S: !!db.settings.requireAdsgramS2S,
       flyero: getFlyeroSettings(ctx, db),
+      mgram: getMgramSettings(ctx, db),
       linkni: getLinkniConfig(ctx, db),
-      message: 'Настройки рекламы (Adsgram, Flyero и Linkni) сохранены',
+      message: 'Настройки рекламы (Adsgram, Flyer, MGRAM и Linkni) сохранены',
     });
   });
 

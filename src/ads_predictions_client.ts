@@ -1088,6 +1088,30 @@ function ensureExtStyles() {
     .coin-offer-btn.linkni-card .coin-offer-track{background:rgba(255,255,255,0.18)}
     .coin-offer-btn.linkni-card .coin-offer-fill{background:#60a5fa}
     .coin-offer-btn.linkni-card .coin-offer-count{color:#dbeafe}
+    .mgram-btn{
+      background:linear-gradient(135deg,#4f46e5 0%,#6d28d9 100%) !important;
+      border:1px solid #4338ca !important;
+      color:#ffffff !important;
+      font-weight:700;
+    }
+    .mgram-btn:hover:not(:disabled){
+      background:linear-gradient(135deg,#4338ca 0%,#5b21b6 100%) !important;
+      box-shadow:0 4px 12px rgba(79,70,229,0.28);
+    }
+    .mgram-btn:disabled{
+      opacity:0.6;
+      cursor:not-allowed;
+    }
+    .mgram-task-row{
+      display:flex;
+      align-items:center;
+      justify-content:space-between;
+      gap:10px;
+      padding:10px 12px;
+      border:1px solid #ddd6fe;
+      border-radius:10px;
+      background:#f5f3ff;
+    }
     .flyero-gate-backdrop{
       position:fixed;
       inset:0;
@@ -2323,6 +2347,297 @@ function openExternalSafeUrl(rawUrl: string) {
   } catch {}
 }
 
+let mgramCooldownTimer: any = null;
+
+function getMgramCooldownLeftMs(): number {
+  const until = Number((window as any).__MGRAM_NEXT_AT__ || 0);
+  return until > Date.now() ? until - Date.now() : 0;
+}
+
+function setMgramCooldownMs(ms = 2000) {
+  const dur = Math.max(0, Number(ms) || 0);
+  if (dur > 0) {
+    (window as any).__MGRAM_NEXT_AT__ = Math.max(Number((window as any).__MGRAM_NEXT_AT__ || 0), Date.now() + dur);
+    startMgramCooldownTick();
+  }
+}
+
+export function startMgramCooldownTick() {
+  if (typeof document === 'undefined') return;
+  const paintBtns = () => {
+    const rem = getMgramCooldownLeftMs();
+    const btns = Array.from(document.querySelectorAll('[data-mgram-btn]')) as HTMLButtonElement[];
+    btns.forEach((btn) => {
+      if (btn.dataset.mgramLocked === '1') return;
+      if (!btn.dataset.origMgramHtml) btn.dataset.origMgramHtml = btn.innerHTML;
+      if (rem > 0) {
+        if (!btn.dataset.busy) {
+          btn.disabled = true;
+          btn.textContent = `⏳ MGRAM ${Math.max(1, Math.ceil(rem / 1000))}с`;
+        }
+      } else if (!btn.dataset.busy && btn.dataset.origMgramHtml) {
+        if (btn.textContent?.startsWith('⏳ MGRAM')) {
+          btn.innerHTML = btn.dataset.origMgramHtml;
+          btn.disabled = false;
+        }
+      }
+    });
+    return rem;
+  };
+  const left = paintBtns();
+  if (mgramCooldownTimer) {
+    clearInterval(mgramCooldownTimer);
+    mgramCooldownTimer = null;
+  }
+  if (left > 0) {
+    mgramCooldownTimer = setInterval(() => {
+      const rem = paintBtns();
+      if (rem <= 0 && mgramCooldownTimer) {
+        clearInterval(mgramCooldownTimer);
+        mgramCooldownTimer = null;
+      }
+    }, 250);
+  }
+}
+
+export async function runMgramBlock(
+  blockKey: string,
+  title: string,
+  subtitle?: string,
+  opts?: { teamId?: string }
+): Promise<{ adProof: string; blockKey: string; blockId: string; clicked: boolean; source: 'mgram'; cooldownMs?: number } | null> {
+  ensureExtStyles();
+  const { api, e, toast, modal } = B();
+  const cdLeft = getMgramCooldownLeftMs();
+  if (cdLeft > 0) {
+    toast(`Перерыв MGRAM 2 секунды — подождите ${Math.max(1, Math.ceil(cdLeft / 1000))} сек.`, true);
+    startMgramCooldownTick();
+    return null;
+  }
+
+  const startupCtx = readTelegramStartupContext();
+  const tgInitData = startupCtx.tgInitData || '';
+  const tgUser = startupCtx.tgUser || null;
+  const teamIdParam = opts?.teamId ? { teamId: opts.teamId } : {};
+
+  let cancelledLoad = false;
+  const hideLoadingBanner = showAdLoadingBanner('Загрузка задания MGRAM…', () => {
+    cancelledLoad = true;
+    hideLoadingBanner();
+  });
+
+  let startRes: any;
+  try {
+    startRes = await api('/ads/mgram/start', {
+      blockKey,
+      ...teamIdParam,
+      tgInitData,
+      tgUser,
+    });
+  } catch (err: any) {
+    hideLoadingBanner();
+    if (err?.cooldownRemainingMs) {
+      setMgramCooldownMs(Number(err.cooldownRemainingMs));
+    }
+    if (!cancelledLoad) {
+      toast(err?.message || 'Не удалось запустить задание MGRAM', true);
+    }
+    return null;
+  }
+
+  hideLoadingBanner();
+  if (cancelledLoad) return null;
+
+  const cdMs = Number(startRes?.cooldownMs || 2000);
+  setMgramCooldownMs(cdMs);
+
+  if (startRes?.completed && startRes?.adProof) {
+    return {
+      adProof: String(startRes.adProof),
+      blockKey,
+      blockId: 'mgram',
+      clicked: true,
+      source: 'mgram',
+      cooldownMs: cdMs,
+    };
+  }
+
+  const sessionToken = String(startRes?.sessionToken || '').trim();
+  let tasks: any[] = Array.isArray(startRes?.tasks) ? startRes.tasks : [];
+  if (!sessionToken || !tasks.length) {
+    toast('MGRAM не вернул доступных заданий — попробуйте ещё раз.', true);
+    return null;
+  }
+
+  return await new Promise((resolve) => {
+    let settled = false;
+    let openedOnce = false;
+    let inFlightCheck = false;
+    const visitedIds = new Set<string>();
+    let closeModalRef: () => void = () => {};
+
+    const cleanup = () => {
+      document.removeEventListener('visibilitychange', onReturnToApp);
+      window.removeEventListener('focus', onReturnToApp);
+    };
+
+    const html = `
+      <div style="min-width:280px;max-width:460px">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px">
+          <span class="adcab-badge" style="background:#ede9fe;color:#5b21b6;border:1px solid #c4b5fd">⚡ MGRAM · Безлимит (пауза 2с)</span>
+        </div>
+        <h3 style="margin:0 0 4px;font-size:17px">${e(title || 'Задание MGRAM')}</h3>
+        ${subtitle ? `<div class="small muted" style="margin-bottom:10px;line-height:1.4">${e(subtitle)}</div>` : ''}
+        <div id="mgram_tasks_list" style="display:flex;flex-direction:column;gap:8px;margin-bottom:12px"></div>
+        <div id="mgram_status_box" class="small" style="padding:8px 10px;border-radius:8px;background:#f5f3ff;border:1px solid #ddd6fe;color:#4c1d95;margin-bottom:12px;line-height:1.45">
+          Перейдите по ссылке задания, выполните условие (подписка/запуск бота) и вернитесь сюда — проверка сработает автоматически или по кнопке ниже.
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button type="button" class="btn mgram-btn" id="mgram_check_btn" style="flex:1;min-height:42px">Проверить выполнение</button>
+          <button type="button" class="btn alt" id="mgram_close_btn" style="min-height:42px">Отмена</button>
+        </div>
+      </div>
+    `;
+
+    const paintTasks = (rootEl: HTMLElement) => {
+      const listEl = rootEl.querySelector('#mgram_tasks_list');
+      if (!listEl) return;
+      listEl.innerHTML = tasks.map((t, idx) => {
+        const tid = String(t.id || idx);
+        const visited = visitedIds.has(tid);
+        return `
+          <div class="mgram-task-row">
+            <div style="min-width:0;flex:1">
+              <div style="font-weight:700;font-size:13.5px;color:#1e1b4b;line-height:1.25">${e(t.title || `Задание #${idx + 1}`)}</div>
+              <div class="small muted">${t.username ? `@${e(String(t.username).replace(/^@/, ''))} · ` : ''}${visited ? '<span style="color:#15803d;font-weight:600">✓ Ссылка открыта</span>' : 'Нажмите «Перейти»'}</div>
+            </div>
+            <button type="button" class="btn sm mgram-btn" data-mg-open="${idx}" style="white-space:nowrap">${e(t.buttonText || (visited ? 'Открыть ещё' : 'Перейти →'))}</button>
+          </div>
+        `;
+      }).join('');
+
+      listEl.querySelectorAll('[data-mg-open]').forEach((btn) => {
+        (btn as HTMLButtonElement).onclick = () => {
+          const idx = Number((btn as HTMLElement).dataset.mgOpen || 0);
+          const task = tasks[idx];
+          if (!task?.link) return;
+          openedOnce = true;
+          visitedIds.add(String(task.id || idx));
+          openExternalSafeUrl(task.link);
+          paintTasks(rootEl);
+        };
+      });
+    };
+
+    const doCheck = async (silentPending = false, rootEl?: HTMLElement) => {
+      if (settled || inFlightCheck) return;
+      inFlightCheck = true;
+      const box = (rootEl || document).querySelector('#mgram_status_box') as HTMLElement | null;
+      const chkBtn = (rootEl || document).querySelector('#mgram_check_btn') as HTMLButtonElement | null;
+      if (chkBtn && !silentPending) {
+        chkBtn.disabled = true;
+        chkBtn.textContent = 'Проверяем…';
+      }
+      try {
+        const chk = await api('/ads/mgram/check', {
+          sessionToken,
+          tgInitData,
+          tgUser,
+        });
+        if (chk?.completed && chk?.adProof) {
+          settled = true;
+          cleanup();
+          const doneCd = Number(chk.cooldownMs || 2000);
+          setMgramCooldownMs(doneCd);
+          closeModalRef();
+          resolve({
+            adProof: String(chk.adProof),
+            blockKey,
+            blockId: 'mgram',
+            clicked: true,
+            source: 'mgram',
+            cooldownMs: doneCd,
+          });
+          return;
+        }
+        if (Array.isArray(chk?.tasks) && chk.tasks.length && rootEl) {
+          tasks = chk.tasks;
+          paintTasks(rootEl);
+        }
+        if (!silentPending && box) {
+          box.style.background = '#fef3c7';
+          box.style.borderColor = '#fde68a';
+          box.style.color = '#92400e';
+          box.textContent = chk?.message || 'Задание ещё не подтверждено. Завершите действие и проверьте снова.';
+        }
+      } catch (err: any) {
+        if (!silentPending && box) {
+          box.style.background = '#fef2f2';
+          box.style.borderColor = '#fecaca';
+          box.style.color = '#991b1b';
+          box.textContent = err?.message || 'Ошибка проверки MGRAM';
+        }
+      } finally {
+        inFlightCheck = false;
+        if (chkBtn && document.body.contains(chkBtn)) {
+          chkBtn.disabled = false;
+          chkBtn.textContent = 'Проверить выполнение';
+        }
+      }
+    };
+
+    let activeModalEl: HTMLElement | null = null;
+    const onReturnToApp = () => {
+      if (settled || !openedOnce || !activeModalEl) return;
+      if (document.visibilityState === 'visible' || document.hasFocus()) {
+        setTimeout(() => {
+          if (!settled && activeModalEl && document.body.contains(activeModalEl)) {
+            void doCheck(true, activeModalEl);
+          }
+        }, 700);
+      }
+    };
+
+    modal(html, (el, close) => {
+      activeModalEl = el;
+      closeModalRef = () => {
+        cleanup();
+        close();
+      };
+      paintTasks(el);
+
+      const checkBtn = el.querySelector('#mgram_check_btn') as HTMLButtonElement | null;
+      const closeBtn = el.querySelector('#mgram_close_btn') as HTMLButtonElement | null;
+      if (checkBtn) checkBtn.onclick = () => void doCheck(false, el);
+      if (closeBtn) {
+        closeBtn.onclick = () => {
+          if (!settled) {
+            settled = true;
+            cleanup();
+            resolve(null);
+          }
+          close();
+        };
+      }
+
+      document.addEventListener('visibilitychange', onReturnToApp);
+      window.addEventListener('focus', onReturnToApp);
+
+      const obs = new MutationObserver(() => {
+        if (!document.body.contains(el)) {
+          obs.disconnect();
+          if (!settled) {
+            settled = true;
+            cleanup();
+            resolve(null);
+          }
+        }
+      });
+      obs.observe(document.body, { childList: true, subtree: true });
+    });
+  });
+}
+
 let flyeroActivePromise: Promise<boolean> | null = null;
 let flyeroPassedUntil = 0;
 let flyeroWatcherAttached = false;
@@ -2488,14 +2803,14 @@ export async function ensureFlyeroStartupGate(opts?: { forceCheck?: boolean }): 
       };
 
       const renderGate = () => {
-        const intervalLbl = Number.isFinite(Number(res?.intervalHours)) ? Number(res.intervalHours) : 4;
+        const intervalLbl = Number.isFinite(Number(res?.intervalHours)) ? Number(res.intervalHours) : 24;
         const isSubMode = res?.mode === 'sub' || (!outsideTg && !tasks.length);
         root.innerHTML = `
           <div class="flyero-gate-card" role="dialog" aria-modal="true" aria-label="Обязательная проверка спонсоров Flyer">
             <div class="flyero-gate-head">
               <h3>Проверка перед входом</h3>
               <div style="font-size:12.5px;color:#cde2d4;line-height:1.45">
-                Выполните активные задания спонсоров <b>Flyer</b>, чтобы войти на сайт и продолжить игру.${intervalLbl > 0 ? ` Повторная проверка через ${intervalLbl} ч.` : ''}
+                Выполните обязательные подписки спонсоров <b>Flyer</b> (до 3 подписок), чтобы войти на сайт и продолжить игру.${intervalLbl > 0 ? ` Повторная проверка — раз в ${intervalLbl} ч.` : ''}
               </div>
             </div>
             <div class="flyero-gate-body">
@@ -2883,10 +3198,13 @@ export function renderClubSponsorsTab(cb: HTMLElement, c: any, reloadClub: () =>
           </div>
           <button class="btn" data-sp-ask="${e(s.id)}" data-sp-block="${e(s.blockKey)}" data-sp-name="${e(s.name)}" ${btnDisabled ? 'disabled' : ''} style="width:100%;min-height:44px;font-variant-numeric:tabular-nums;${btnDisabled ? 'opacity:0.6' : ''}">
             ${done
-              ? `Лимит ${s.maxViews}/${s.maxViews} выполнен`
+              ? `Лимит Adsgram ${s.maxViews}/${s.maxViews}`
               : inCd
                 ? `<span data-sp-cd="${cdTarget}">Перерыв ${fmtShortCooldown(cdTarget - nowSp)}</span>`
-                : `Попросить деньги (${fmtEuro(s.rewardEur)})`}
+                : `Adsgram (${fmtEuro(s.rewardEur)})`}
+          </button>
+          <button type="button" class="btn mgram-btn" data-sp-mgram="${e(s.id)}" data-sp-block="${e(s.blockKey)}" data-sp-name="${e(s.name)}" data-mgram-btn="1" style="width:100%;min-height:40px;margin-top:6px;font-variant-numeric:tabular-nums">
+            ⚡ MGRAM (${fmtEuro(s.rewardEur)}) · безлимит
           </button>
         </div>
       </div>`;
@@ -2902,7 +3220,7 @@ export function renderClubSponsorsTab(cb: HTMLElement, c: any, reloadClub: () =>
       <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px">
         <div>
           <h2 style="margin:0 0 4px">Спонсорская программа клуба</h2>
-          <div class="small muted">Запросите финансирование у 3 спонсоров (одобрение 95/5). Комбо из 30 показов (10 + 10 + 10) открывает бонус от РФС. Перерыв между показами — 2 мин.</div>
+          <div class="small muted">Запросите финансирование у 3 спонсоров (одобрение 95/5). Комбо из 30 показов Adsgram (10 + 10 + 10) открывает бонус от РФС. Рядом доступна реклама <b>⚡ MGRAM</b> без лимитов (пауза 2 сек).</div>
         </div>
         <div style="text-align:right;font-variant-numeric:tabular-nums">
           <div class="small muted">Общий сброс (24 часа)</div>
@@ -2973,17 +3291,22 @@ export function renderClubSponsorsTab(cb: HTMLElement, c: any, reloadClub: () =>
           </div>
           <div class="small muted" style="margin-top:4px">Рекламный блок Adsgram: <code>${e(sp.rfsBlockId)}</code> · Перерыв между показами: 2 мин</div>
         </div>
-        <button class="btn" id="sp_rfs_btn" ${rfsDisabled ? 'disabled' : ''} style="min-height:46px;font-variant-numeric:tabular-nums;${rfsDisabled ? 'opacity:0.55' : ''}">
-          ${!sp.rfsUnlocked
-            ? `Заблокировано (${sp.totalViews}/${sp.totalRequired})`
-            : sp.rfsExtraViews >= sp.rfsMaxViews
-              ? 'Лимит блока 30/30 исчерпан'
-              : rfsInCd
-                ? `<span data-sp-cd="${rfsCdTarget}">Перерыв ${fmtShortCooldown(rfsCdTarget - nowSp)}</span>`
-                : sp.rfsClaimed
-                  ? 'Смотреть рекламу РФС (+€1 000)'
-                  : 'Получить бонус от РФС (+€1 000)'}
-        </button>
+        <div style="display:flex;flex-direction:column;gap:6px;min-width:220px">
+          <button class="btn" id="sp_rfs_btn" ${rfsDisabled ? 'disabled' : ''} style="min-height:44px;font-variant-numeric:tabular-nums;${rfsDisabled ? 'opacity:0.55' : ''}">
+            ${!sp.rfsUnlocked
+              ? `Заблокировано (${sp.totalViews}/${sp.totalRequired})`
+              : sp.rfsExtraViews >= sp.rfsMaxViews
+                ? 'Лимит Adsgram 30/30 исчерпан'
+                : rfsInCd
+                  ? `<span data-sp-cd="${rfsCdTarget}">Перерыв ${fmtShortCooldown(rfsCdTarget - nowSp)}</span>`
+                  : sp.rfsClaimed
+                    ? 'Adsgram РФС (+€1 000)'
+                    : 'Получить бонус от РФС (+€1 000)'}
+          </button>
+          <button type="button" class="btn mgram-btn" id="sp_rfs_mgram_btn" ${!sp.rfsUnlocked ? 'disabled data-mgram-locked="1"' : 'data-mgram-btn="1"'} style="min-height:40px;font-variant-numeric:tabular-nums;${!sp.rfsUnlocked ? 'opacity:0.55' : ''}">
+            ${!sp.rfsUnlocked ? `⚡ MGRAM РФС (после ${sp.totalRequired}/${sp.totalRequired})` : '⚡ MGRAM РФС (+€1 000) · безлимит'}
+          </button>
+        </div>
       </div>
     </div>
 
@@ -3065,6 +3388,36 @@ export function renderClubSponsorsTab(cb: HTMLElement, c: any, reloadClub: () =>
     };
   });
 
+  cb.querySelectorAll('[data-sp-mgram]').forEach((btn) => {
+    (btn as HTMLButtonElement).onclick = async () => {
+      const bEl = btn as HTMLButtonElement;
+      if (bEl.disabled) return;
+      bEl.disabled = true;
+      bEl.dataset.busy = '1';
+      try {
+        const sponsorId = bEl.dataset.spMgram!;
+        const blockKey = bEl.dataset.spBlock!;
+        const spName = bEl.dataset.spName!;
+        const adRes = await runMgramBlock(
+          blockKey,
+          `MGRAM · Спонсор «${spName}»`,
+          'После выполнения MGRAM спонсор рассмотрит заявку (без ограничений, пауза 2с).',
+          teamParam
+        );
+        if (!adRes) return;
+        const res = await api('/club/sponsors/request', { ...teamParam, sponsorId, adProof: adRes.adProof });
+        toast(res.message, !res.approved);
+        reloadClub();
+      } catch (err: any) {
+        toast(err?.message || 'Ошибка обращения к спонсору через MGRAM', true);
+      } finally {
+        delete bEl.dataset.busy;
+        if (document.body.contains(bEl)) bEl.disabled = false;
+        startMgramCooldownTick();
+      }
+    };
+  });
+
   const rfsBtn = document.getElementById('sp_rfs_btn') as HTMLButtonElement | null;
   if (rfsBtn && !rfsBtn.disabled) {
     rfsBtn.onclick = async () => {
@@ -3088,6 +3441,34 @@ export function renderClubSponsorsTab(cb: HTMLElement, c: any, reloadClub: () =>
       }
     };
   }
+
+  const rfsMgBtn = document.getElementById('sp_rfs_mgram_btn') as HTMLButtonElement | null;
+  if (rfsMgBtn && !rfsMgBtn.disabled) {
+    rfsMgBtn.onclick = async () => {
+      if (rfsMgBtn.disabled) return;
+      rfsMgBtn.disabled = true;
+      rfsMgBtn.dataset.busy = '1';
+      try {
+        const adRes = await runMgramBlock(
+          'rfs_bonus',
+          'MGRAM · Бонус от РФС (+€1 000)',
+          'Безлимитное получение бонуса РФС через MGRAM (пауза 2 сек).',
+          teamParam
+        );
+        if (!adRes) return;
+        const res = await api('/club/sponsors/rfs-claim', { ...teamParam, adProof: adRes.adProof });
+        toast(res.message);
+        reloadClub();
+      } catch (err: any) {
+        toast(err?.message || 'Ошибка получения бонуса РФС через MGRAM', true);
+      } finally {
+        delete rfsMgBtn.dataset.busy;
+        if (document.body.contains(rfsMgBtn)) rfsMgBtn.disabled = false;
+        startMgramCooldownTick();
+      }
+    };
+  }
+  startMgramCooldownTick();
 
   const spLinkniBtn = document.getElementById('sp_linkni_btn') as HTMLButtonElement | null;
   if (spLinkniBtn && !spLinkniBtn.disabled) {
@@ -3780,11 +4161,11 @@ function renderPredictionsContent(app: HTMLElement, data: any) {
           </span>
           <div>
             <div class="pred-ads-title">Игровая касса прогнозов</div>
-            <div class="pred-ads-sub">5 монет на старте · Каждая ставка оплачивается монетами · Пополняйте баланс через Adsgram</div>
+            <div class="pred-ads-sub">5 монет на старте · Каждая ставка оплачивается монетами · Пополняйте баланс через Adsgram и безлимитный ⚡ MGRAM</div>
           </div>
         </div>
         <span class="small muted" style="font-weight:600;font-variant-numeric:tabular-nums">
-          Сброс (24 ч): <b id="pred_reset_timer">${wallet.resetAt ? fmtCountdown(Math.max(0, wallet.resetAt - Date.now())) : '24:00:00'}</b> · Перерыв между рекламами: <b>2 мин</b>
+          Сброс Adsgram (24 ч): <b id="pred_reset_timer">${wallet.resetAt ? fmtCountdown(Math.max(0, wallet.resetAt - Date.now())) : '24:00:00'}</b> · MGRAM: <b>безлимит (2с)</b>
         </span>
       </div>
       <div class="pred-ads-grid">
@@ -3807,22 +4188,27 @@ function renderPredictionsContent(app: HTMLElement, data: any) {
               ? `<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="5" width="19" height="14" rx="2"/><line x1="12" y1="5" x2="12" y2="19"/><circle cx="12" cy="12" r="2.6"/><path d="M2.5 9.2h2.8v5.6H2.5"/><path d="M21.5 9.2h-2.8v5.6h2.8"/></svg>`
               : `<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55-.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg>`;
           return `
-          <button type="button" class="coin-offer-btn${isFeatured ? ' featured' : ''}" data-earn-coins="${e(o.blockKey)}" ${(maxed || inCd) ? 'disabled' : ''}>
-            <div class="coin-offer-top">
-              <div class="coin-offer-left">
-                <span class="coin-offer-ico" aria-hidden="true">${iconSvg}</span>
-                <div style="min-width:0">
-                  <div class="coin-offer-name">${e(footMeta.title)}</div>
-                  <div class="coin-offer-meta">${e(footMeta.sub)}</div>
+          <div style="display:flex;flex-direction:column;gap:6px">
+            <button type="button" class="coin-offer-btn${isFeatured ? ' featured' : ''}" data-earn-coins="${e(o.blockKey)}" ${(maxed || inCd) ? 'disabled' : ''}>
+              <div class="coin-offer-top">
+                <div class="coin-offer-left">
+                  <span class="coin-offer-ico" aria-hidden="true">${iconSvg}</span>
+                  <div style="min-width:0">
+                    <div class="coin-offer-name">${e(footMeta.title)}</div>
+                    <div class="coin-offer-meta">${e(footMeta.sub)}</div>
+                  </div>
                 </div>
+                <span class="coin-offer-reward" ${inCd ? `data-pred-cd="${cdTarget}" style="background:#fef3c7;color:#92400e"` : ''}>${maxed ? 'Лимит' : inCd ? `⏳ ${fmtShortCooldown(cdTarget - nowPr)}` : `+${o.rewardCoins} мон.`}</span>
               </div>
-              <span class="coin-offer-reward" ${inCd ? `data-pred-cd="${cdTarget}" style="background:#fef3c7;color:#92400e"` : ''}>${maxed ? 'Лимит' : inCd ? `⏳ ${fmtShortCooldown(cdTarget - nowPr)}` : `+${o.rewardCoins} мон.`}</span>
-            </div>
-            <div class="coin-offer-foot">
-              <div class="coin-offer-track"><div class="coin-offer-fill" style="width:${pct}%"></div></div>
-              <span class="coin-offer-count">${o.views}/${maxV}</span>
-            </div>
-          </button>`;
+              <div class="coin-offer-foot">
+                <div class="coin-offer-track"><div class="coin-offer-fill" style="width:${pct}%"></div></div>
+                <span class="coin-offer-count">${o.views}/${maxV}</span>
+              </div>
+            </button>
+            <button type="button" class="btn sm mgram-btn" data-mgram-coins="${e(o.blockKey)}" data-mgram-btn="1" style="width:100%;min-height:36px">
+              ⚡ MGRAM (+${o.rewardCoins} мон.) · безлимит
+            </button>
+          </div>`;
         }).join('')}
         ${data.linkniOffer && data.linkniOffer.enabled !== false ? (() => {
           const lo = data.linkniOffer;
@@ -3955,6 +4341,31 @@ function renderPredictionsContent(app: HTMLElement, data: any) {
       }
     };
   });
+
+  app.querySelectorAll('[data-mgram-coins]').forEach((b) => {
+    (b as HTMLButtonElement).onclick = async () => {
+      const btn = b as HTMLButtonElement;
+      if (btn.disabled) return;
+      btn.disabled = true;
+      btn.dataset.busy = '1';
+      try {
+        const blockKey = btn.dataset.mgramCoins!;
+        const label = blockKey === 'coins_short' ? '+1 монета' : blockKey === 'coins_banner' ? '+2 монеты' : '+3 монеты';
+        const adRes = await runMgramBlock(blockKey, `MGRAM · Пополнение: ${label}`, 'Безлимитное пополнение монет прогнозов (пауза 2 сек).');
+        if (!adRes) return;
+        const res = await api('/predictions/earn-coins', { blockKey, adProof: adRes.adProof });
+        toast(res.message);
+        renderPredictionsPage(app, { forceReload: true, silent: true });
+      } catch (err: any) {
+        toast(err?.message || 'Ошибка начисления монет через MGRAM', true);
+      } finally {
+        delete btn.dataset.busy;
+        if (document.body.contains(btn)) btn.disabled = false;
+        startMgramCooldownTick();
+      }
+    };
+  });
+  startMgramCooldownTick();
 
   const predLinkniBtn = document.getElementById('pred_linkni_btn') as HTMLButtonElement | null;
   if (predLinkniBtn && !predLinkniBtn.disabled) {
@@ -4334,7 +4745,7 @@ export async function renderNationalProposalsSection(
       <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;margin-bottom:10px">
         <div>
           <h3 style="margin:0 0 4px">Реклама в разделе сборной</h3>
-          <div class="small muted">Перерыв между просмотрами рекламы — 2 мин · Лимит — ${ntMax} просмотров в день (за 24 часа)</div>
+          <div class="small muted">Перерыв Adsgram — 2 мин (лимит ${ntMax}/день) · <b>⚡ MGRAM</b> работает без ограничений и перерывов (пауза 2 сек)</div>
         </div>
         <div style="display:flex;flex-wrap:wrap;gap:16px;align-items:center;font-variant-numeric:tabular-nums">
           <div style="text-align:right">
@@ -4378,13 +4789,16 @@ export async function renderNationalProposalsSection(
                 <select id="nt_prop_pid" style="flex:1;min-width:190px">
                   ${clubRoster.map((p: any) => `<option value="${e(p.id)}">${e(p.name)} (${e(p.pos)}${p.age != null ? ` · ${p.age} л.` : ''})</option>`).join('')}
                 </select>
-                <button class="btn sm" id="nt_prop_player_btn" ${ntBtnDisabled ? 'disabled' : ''} style="min-height:42px;font-variant-numeric:tabular-nums;${ntBtnDisabled ? 'opacity:0.6' : ''}">
-                  ${ntMaxed
-                    ? `Лимит ${ntMax}/${ntMax}`
-                    : ntInCd
-                      ? `<span data-nt-cd="${ntCdTarget}" data-nt-cd-fmt="long">Перерыв ${fmtShortCooldown(ntCdTarget - nowNt)}</span>`
-                      : 'Предложить (реклама)'}
-                </button>
+                <div class="row" style="gap:6px;flex-wrap:wrap">
+                  <button class="btn sm" id="nt_prop_player_btn" ${ntBtnDisabled ? 'disabled' : ''} style="min-height:42px;font-variant-numeric:tabular-nums;${ntBtnDisabled ? 'opacity:0.6' : ''}">
+                    ${ntMaxed
+                      ? `Лимит ${ntMax}/${ntMax}`
+                      : ntInCd
+                        ? `<span data-nt-cd="${ntCdTarget}" data-nt-cd-fmt="long">Перерыв ${fmtShortCooldown(ntCdTarget - nowNt)}</span>`
+                        : 'Adsgram'}
+                  </button>
+                  <button type="button" class="btn sm mgram-btn" id="nt_prop_player_mgram_btn" data-mgram-btn="1" style="min-height:42px;font-variant-numeric:tabular-nums">⚡ MGRAM</button>
+                </div>
               </div>
               <input id="nt_prop_note" maxlength="160" placeholder="Почему достоин вызова (необязательно)" style="width:100%">
             </div>`
@@ -4425,8 +4839,9 @@ export async function renderNationalProposalsSection(
                           ? 'Лимит'
                           : ntInCd
                             ? `<span data-nt-cd="${ntCdTarget}" data-nt-cd-fmt="short">⏳ ${fmtShortCooldown(ntCdTarget - nowNt)}</span>`
-                            : '+1 (реклама)'}
+                            : '+1 Adsgram'}
                     </button>
+                    ${!blockedSenior ? `<button type="button" class="btn sm mgram-btn" data-nt-vote-pl-mgram="${e(pr.pid)}" data-mgram-btn="1" style="min-height:38px;font-variant-numeric:tabular-nums" title="Голосовать через MGRAM (безлимит)">⚡ +1</button>` : ''}
                     ${isAdmin ? `<button type="button" class="btn alt sm" data-nt-del-pl="${e(pr.pid)}" data-nt-del-name="${e(pr.playerName || '')}" style="min-height:38px;color:#b91c1c;border-color:#fca5a5" title="Удалить предложенного игрока">✕</button>` : ''}
                   </div>
                 </td>
@@ -4445,13 +4860,16 @@ export async function renderNationalProposalsSection(
         <div style="background:var(--soft);padding:10px;border-radius:8px;border:1px solid var(--line);margin-bottom:12px">
           <div class="row" style="gap:8px;flex-wrap:wrap;margin-bottom:8px">
             <input id="nt_prop_opp_name" list="nat_list" maxlength="60" placeholder="Страна / Сборная (например: Сербия, Египет)" style="flex:1;min-width:190px">
-            <button class="btn sm" id="nt_prop_opp_btn" ${ntBtnDisabled ? 'disabled' : ''} style="min-height:42px;font-variant-numeric:tabular-nums;${ntBtnDisabled ? 'opacity:0.6' : ''}">
-              ${ntMaxed
-                ? `Лимит ${ntMax}/${ntMax}`
-                : ntInCd
-                  ? `<span data-nt-cd="${ntCdTarget}" data-nt-cd-fmt="long">Перерыв ${fmtShortCooldown(ntCdTarget - nowNt)}</span>`
-                  : 'Предложить (реклама)'}
-            </button>
+            <div class="row" style="gap:6px;flex-wrap:wrap">
+              <button class="btn sm" id="nt_prop_opp_btn" ${ntBtnDisabled ? 'disabled' : ''} style="min-height:42px;font-variant-numeric:tabular-nums;${ntBtnDisabled ? 'opacity:0.6' : ''}">
+                ${ntMaxed
+                  ? `Лимит ${ntMax}/${ntMax}`
+                  : ntInCd
+                    ? `<span data-nt-cd="${ntCdTarget}" data-nt-cd-fmt="long">Перерыв ${fmtShortCooldown(ntCdTarget - nowNt)}</span>`
+                    : 'Adsgram'}
+              </button>
+              <button type="button" class="btn sm mgram-btn" id="nt_prop_opp_mgram_btn" data-mgram-btn="1" style="min-height:42px;font-variant-numeric:tabular-nums">⚡ MGRAM</button>
+            </div>
           </div>
           <input id="nt_prop_opp_comment" maxlength="140" placeholder="Комментарий (например: матч на ВТБ Арене)" style="width:100%">
         </div>
@@ -4466,14 +4884,15 @@ export async function renderNationalProposalsSection(
                 </td>
                 <td><b>${op.votes}</b></td>
                 <td>
-                  <div class="row" style="gap:4px;justify-content:flex-end">
+                  <div class="row" style="gap:4px;justify-content:flex-end;flex-wrap:nowrap">
                     <button class="btn alt sm" data-nt-vote-opp="${e(op.id)}" ${ntBtnDisabled ? 'disabled' : ''} style="min-height:38px;font-variant-numeric:tabular-nums;${ntBtnDisabled ? 'opacity:0.6' : ''}">
                       ${ntMaxed
                         ? 'Лимит'
                         : ntInCd
                           ? `<span data-nt-cd="${ntCdTarget}" data-nt-cd-fmt="short">⏳ ${fmtShortCooldown(ntCdTarget - nowNt)}</span>`
-                          : 'Голос (реклама)'}
+                          : 'Adsgram'}
                     </button>
+                    <button type="button" class="btn sm mgram-btn" data-nt-vote-opp-mgram="${e(op.id)}" data-mgram-btn="1" style="min-height:38px;font-variant-numeric:tabular-nums" title="Голосовать через MGRAM (безлимит)">⚡ +1</button>
                     ${isAdmin ? `<button class="btn sm" data-nt-pick-opp="${e(op.opponent)}" title="Подставить соперника в форму матча">Выбрать</button>` : ''}
                     ${isAdmin ? `<button type="button" class="btn alt sm" data-nt-del-opp="${e(op.id)}" style="color:#b91c1c;border-color:#fca5a5" title="Удалить вариант соперника">✕</button>` : ''}
                   </div>
@@ -4562,6 +4981,33 @@ export async function renderNationalProposalsSection(
     };
   }
 
+  const propPlMgBtn = document.getElementById('nt_prop_player_mgram_btn') as HTMLButtonElement | null;
+  if (propPlMgBtn && !propPlMgBtn.disabled) {
+    propPlMgBtn.onclick = async () => {
+      if (propPlMgBtn.disabled) return;
+      const pid = (document.getElementById('nt_prop_pid') as HTMLSelectElement).value;
+      const note = (document.getElementById('nt_prop_note') as HTMLInputElement).value.trim();
+      if (!pid) return;
+      propPlMgBtn.disabled = true;
+      propPlMgBtn.dataset.busy = '1';
+      let reloaded = false;
+      try {
+        const adRes = await runMgramBlock(isU21 ? 'nt_u21_propose_player' : 'nt_propose_player', isU21 ? 'MGRAM · Предложение в U21' : 'MGRAM · Предложение в сборную');
+        if (!adRes) return;
+        const res = await api('/national/propose-player', { team: activeTeamType, pid, note, adProof: adRes.adProof });
+        toast(res.message);
+        reloadNational();
+        reloaded = true;
+      } catch (err: any) {
+        toast(err?.message || 'Ошибка предложения игрока (MGRAM)', true);
+      } finally {
+        delete propPlMgBtn.dataset.busy;
+        if (!reloaded && document.body.contains(propPlMgBtn)) propPlMgBtn.disabled = false;
+        startMgramCooldownTick();
+      }
+    };
+  }
+
   container.querySelectorAll('[data-nt-vote-pl]').forEach((b) => {
     const btn = b as HTMLButtonElement;
     if (btn.disabled) return;
@@ -4587,6 +5033,32 @@ export async function renderNationalProposalsSection(
         reloaded = true;
       } finally {
         if (!reloaded && document.body.contains(btn)) btn.disabled = false;
+      }
+    };
+  });
+
+  container.querySelectorAll('[data-nt-vote-pl-mgram]').forEach((b) => {
+    const btn = b as HTMLButtonElement;
+    if (btn.disabled) return;
+    btn.onclick = async () => {
+      if (btn.disabled) return;
+      const pid = btn.dataset.ntVotePlMgram!;
+      btn.disabled = true;
+      btn.dataset.busy = '1';
+      let reloaded = false;
+      try {
+        const adRes = await runMgramBlock(isU21 ? 'nt_u21_vote_player' : 'nt_vote_player', isU21 ? 'MGRAM · Голос за игрока U21' : 'MGRAM · Голос за игрока');
+        if (!adRes) return;
+        const res = await api('/national/vote-player', { team: activeTeamType, pid, adProof: adRes.adProof });
+        toast(res.message);
+        reloadNational();
+        reloaded = true;
+      } catch (err: any) {
+        toast(err?.message || 'Ошибка голосования (MGRAM)', true);
+      } finally {
+        delete btn.dataset.busy;
+        if (!reloaded && document.body.contains(btn)) btn.disabled = false;
+        startMgramCooldownTick();
       }
     };
   });
@@ -4656,6 +5128,36 @@ export async function renderNationalProposalsSection(
     };
   }
 
+  const propOppMgBtn = document.getElementById('nt_prop_opp_mgram_btn') as HTMLButtonElement | null;
+  if (propOppMgBtn && !propOppMgBtn.disabled) {
+    propOppMgBtn.onclick = async () => {
+      if (propOppMgBtn.disabled) return;
+      const opponent = (document.getElementById('nt_prop_opp_name') as HTMLInputElement).value.trim();
+      const comment = (document.getElementById('nt_prop_opp_comment') as HTMLInputElement).value.trim();
+      if (opponent.length < 2) {
+        toast('Укажите название сборной-соперника', true);
+        return;
+      }
+      propOppMgBtn.disabled = true;
+      propOppMgBtn.dataset.busy = '1';
+      let reloaded = false;
+      try {
+        const adRes = await runMgramBlock(isU21 ? 'nt_u21_propose_opp' : 'nt_propose_opp', `MGRAM · Соперник: ${opponent}`);
+        if (!adRes) return;
+        const res = await api('/national/propose-opponent', { team: activeTeamType, opponent, comment, adProof: adRes.adProof });
+        toast(res.message);
+        reloadNational();
+        reloaded = true;
+      } catch (err: any) {
+        toast(err?.message || 'Ошибка предложения соперника (MGRAM)', true);
+      } finally {
+        delete propOppMgBtn.dataset.busy;
+        if (!reloaded && document.body.contains(propOppMgBtn)) propOppMgBtn.disabled = false;
+        startMgramCooldownTick();
+      }
+    };
+  }
+
   container.querySelectorAll('[data-nt-vote-opp]').forEach((b) => {
     const btn = b as HTMLButtonElement;
     if (btn.disabled) return;
@@ -4684,6 +5186,33 @@ export async function renderNationalProposalsSection(
       }
     };
   });
+
+  container.querySelectorAll('[data-nt-vote-opp-mgram]').forEach((b) => {
+    const btn = b as HTMLButtonElement;
+    if (btn.disabled) return;
+    btn.onclick = async () => {
+      if (btn.disabled) return;
+      const proposalId = btn.dataset.ntVoteOppMgram!;
+      btn.disabled = true;
+      btn.dataset.busy = '1';
+      let reloaded = false;
+      try {
+        const adRes = await runMgramBlock(isU21 ? 'nt_u21_vote_opp' : 'nt_vote_opp', isU21 ? 'MGRAM · Голос за соперника U21' : 'MGRAM · Голос за соперника');
+        if (!adRes) return;
+        const res = await api('/national/vote-opponent', { team: activeTeamType, proposalId, adProof: adRes.adProof });
+        toast(res.message);
+        reloadNational();
+        reloaded = true;
+      } catch (err: any) {
+        toast(err?.message || 'Ошибка голосования (MGRAM)', true);
+      } finally {
+        delete btn.dataset.busy;
+        if (!reloaded && document.body.contains(btn)) btn.disabled = false;
+        startMgramCooldownTick();
+      }
+    };
+  });
+  startMgramCooldownTick();
 
   container.querySelectorAll('[data-nt-del-opp]').forEach((b) => {
     const btn = b as HTMLButtonElement;
@@ -4986,12 +5515,13 @@ export async function renderAdminAdsTab(ab: HTMLElement, ov: any, _reloadAdmin: 
 
         ${(() => {
           const fly = cfg.flyero || {};
+          const mg = cfg.mgram || {};
           const lnk = cfg.linkni || {};
           return `
             <div class="grid g2" style="margin-bottom:14px">
               <div class="panel" style="margin-bottom:0;border-top:3px solid ${fly.configured ? '#16a34a' : '#f59e0b'}">
                 <div class="row sp" style="gap:8px;margin-bottom:6px">
-                  <h3 style="margin:0">Flyer (обязательная реклама при запуске)</h3>
+                  <h3 style="margin:0">Flyer (при запуске · до 3 подписок раз в 24ч)</h3>
                   <span class="adcab-badge ${fly.configured ? 'ok' : 'warn'}">${fly.configured ? '✓ Ключ найден' : '✕ Ключ не задан'}</span>
                 </div>
                 <div class="small muted" style="line-height:1.45;margin-bottom:10px">
@@ -5010,23 +5540,41 @@ export async function renderAdminAdsTab(ab: HTMLElement, ov: any, _reloadAdmin: 
                 </div>
               </div>
 
-              <div class="panel" style="margin-bottom:0;border-top:3px solid #2563eb">
+              <div class="panel" style="margin-bottom:0;border-top:3px solid ${mg.configured ? '#6d28d9' : '#f59e0b'}">
                 <div class="row sp" style="gap:8px;margin-bottom:6px">
-                  <h3 style="margin:0">Linkni (Спонсоры и Прогнозы)</h3>
-                  <span class="adcab-badge ${lnk.enabled !== false ? 'info' : 'muted'}">sell_code: <code>${e(lnk.sellCode || '12t3d')}</code></span>
+                  <h3 style="margin:0">⚡ MGRAM (безлимит рядом с Adsgram · пауза 2с)</h3>
+                  <span class="adcab-badge ${mg.configured ? 'ok' : 'warn'}">${mg.configured ? '✓ Токен найден' : '✕ Токен не задан'}</span>
                 </div>
-                <div class="small muted" style="line-height:1.45;margin-bottom:8px">
-                  Webhook URL для настроек Linkni:<br>
-                  <code style="user-select:all;word-break:break-all">${e(lnk.webhookUrl || '/webhook')}</code>
+                <div class="small muted" style="line-height:1.45;margin-bottom:10px">
+                  Токен читается из файла секретов (переменная <code>mgramApiKey</code>) рядом с <code>flyeroApiKey</code>.<br>
+                  Webhook URL для MGRAM: <code style="user-select:all;word-break:break-all">${e(mg.webhookUrl || '/api/ads/mgram/webhook')}</code>
                 </div>
                 <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:6px;text-align:center;background:var(--soft);padding:8px;border-radius:8px;margin-bottom:10px;font-variant-numeric:tabular-nums">
-                  <div><div class="small muted">Спонсоры Linkni</div><b>${lnk.sponsorCompleted || 0} (${fmtEuro(lnk.sponsorEur || 0)})</b></div>
-                  <div><div class="small muted">Прогнозы Linkni</div><b>${lnk.predictionsCompleted || 0} (${lnk.predictionsCoins || 0} мон.)</b></div>
+                  <div><div class="small muted">Показов MGRAM</div><b>${mg.shown || 0}</b></div>
+                  <div><div class="small muted">Выполнено MGRAM</div><b>${mg.completed || 0}</b></div>
                 </div>
                 <div class="row" style="gap:8px;flex-wrap:wrap">
-                  <button type="button" class="btn alt sm" id="adcab_test_linkni">▶ Проверить Linkni API</button>
-                  <button type="button" class="btn alt sm" id="adcab_copy_linkni_wh">📋 Копировать Webhook</button>
+                  <button type="button" class="btn alt sm" id="adcab_test_mgram">▶ Проверить MGRAM API</button>
+                  <button type="button" class="btn alt sm" id="adcab_copy_mgram_wh">📋 Копировать Webhook</button>
                 </div>
+              </div>
+            </div>
+            <div class="panel" style="margin-bottom:14px;border-top:3px solid #2563eb">
+              <div class="row sp" style="gap:8px;margin-bottom:6px">
+                <h3 style="margin:0">Linkni (Спонсоры и Прогнозы)</h3>
+                <span class="adcab-badge ${lnk.enabled !== false ? 'info' : 'muted'}">sell_code: <code>${e(lnk.sellCode || '12t3d')}</code></span>
+              </div>
+              <div class="small muted" style="line-height:1.45;margin-bottom:8px">
+                Webhook URL для настроек Linkni:<br>
+                <code style="user-select:all;word-break:break-all">${e(lnk.webhookUrl || '/webhook')}</code>
+              </div>
+              <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:6px;text-align:center;background:var(--soft);padding:8px;border-radius:8px;margin-bottom:10px;font-variant-numeric:tabular-nums">
+                <div><div class="small muted">Спонсоры Linkni</div><b>${lnk.sponsorCompleted || 0} (${fmtEuro(lnk.sponsorEur || 0)})</b></div>
+                <div><div class="small muted">Прогнозы Linkni</div><b>${lnk.predictionsCompleted || 0} (${lnk.predictionsCoins || 0} мон.)</b></div>
+              </div>
+              <div class="row" style="gap:8px;flex-wrap:wrap">
+                <button type="button" class="btn alt sm" id="adcab_test_linkni">▶ Проверить Linkni API</button>
+                <button type="button" class="btn alt sm" id="adcab_copy_linkni_wh">📋 Копировать Webhook</button>
               </div>
             </div>
           `;
@@ -5371,37 +5919,52 @@ export async function renderAdminAdsTab(ab: HTMLElement, ov: any, _reloadAdmin: 
           </div>
 
           <div style="margin-top:12px;padding:12px 14px;background:var(--soft);border:1px solid var(--line);border-radius:10px">
-            <div style="font-weight:700;font-size:13.5px;margin-bottom:6px">Flyer (стартовая проверка) и Linkni (Спонсоры / Прогнозы)</div>
+            <div style="font-weight:700;font-size:13.5px;margin-bottom:6px">Flyer (до 3 подписок раз в 24ч), MGRAM (безлимит 2с) и Linkni</div>
             <div class="grid g2" style="margin-bottom:10px">
               <label class="small" style="display:block">
                 <span>Linkni <code>sell_code</code> или ссылка <code>t.me/linknibot/app?startapp=x_...</code></span>
                 <input id="adcab_linkni_sell" value="${e(cfg.linkni?.sellCode || '12t3d')}" style="width:100%;margin-top:4px;font-family:monospace">
               </label>
               <label class="small" style="display:block">
-                <span>Перерыв между проверками Flyer (часов, 0 = каждый вход)</span>
-                <input type="number" min="0" max="168" step="0.5" id="adcab_flyero_hours" value="${Number(cfg.flyero?.intervalHours ?? 4)}" style="width:100%;margin-top:4px">
+                <span>Перерыв между проверками Flyer (часов, по умолч. 24)</span>
+                <input type="number" min="0" max="168" step="0.5" id="adcab_flyero_hours" value="${Number(cfg.flyero?.intervalHours ?? 24)}" style="width:100%;margin-top:4px">
               </label>
             </div>
-            <div style="margin-bottom:10px">
-              <label class="small" style="display:block">
-                <span>API-ключ Flyer (<code>flyeroApiKey</code> в файле <code>secrets</code> / <code>secrets.json</code>)</span>
-                <input id="adcab_flyero_key" type="password" value="" autocomplete="off" placeholder="${cfg.flyero?.configured ? `${e(cfg.flyero?.keyMasked || '••••')} (задан, пусто — не менять)` : 'Вставьте ключ Flyer API'}" style="width:100%;margin-top:4px;font-family:monospace">
-              </label>
-              ${cfg.flyero?.configured ? `<label class="small" style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;margin-top:4px"><input type="checkbox" id="adcab_flyero_clear_key" style="width:auto"><span>Очистить сохранённый ключ Flyer</span></label>` : ''}
+            <div class="grid g2" style="margin-bottom:10px">
+              <div>
+                <label class="small" style="display:block">
+                  <span>API-ключ Flyer (<code>flyeroApiKey</code> в файле секретов)</span>
+                  <input id="adcab_flyero_key" type="password" value="" autocomplete="off" placeholder="${cfg.flyero?.configured ? `${e(cfg.flyero?.keyMasked || '••••')} (задан, пусто — не менять)` : 'Вставьте ключ Flyer API'}" style="width:100%;margin-top:4px;font-family:monospace">
+                </label>
+                ${cfg.flyero?.configured ? `<label class="small" style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;margin-top:4px"><input type="checkbox" id="adcab_flyero_clear_key" style="width:auto"><span>Очистить ключ Flyer</span></label>` : ''}
+              </div>
+              <div>
+                <label class="small" style="display:block">
+                  <span>Токен MGRAM (<code>mgramApiKey</code> в файле секретов)</span>
+                  <input id="adcab_mgram_key" type="password" value="" autocomplete="off" placeholder="${cfg.mgram?.configured ? `${e(cfg.mgram?.keyMasked || '••••')} (задан, пусто — не менять)` : 'Вставьте токен MGRAM API'}" style="width:100%;margin-top:4px;font-family:monospace">
+                </label>
+                ${cfg.mgram?.configured ? `<label class="small" style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;margin-top:4px"><input type="checkbox" id="adcab_mgram_clear_key" style="width:auto"><span>Очистить токен MGRAM</span></label>` : ''}
+              </div>
             </div>
             <div class="small muted" style="line-height:1.5;margin-bottom:8px">
               <b>Webhook URL для Flyer:</b> <code style="user-select:all;word-break:break-all">${e(cfg.flyero?.webhookUrl || '/api/ads/flyero/webhook')}</code><br>
+              <b>Webhook URL для MGRAM:</b> <code style="user-select:all;word-break:break-all">${e(cfg.mgram?.webhookUrl || '/api/ads/mgram/webhook')}</code><br>
               <b>Webhook URL для Linkni:</b> <code style="user-select:all;word-break:break-all">${e(cfg.linkni?.webhookUrl || '/webhook')}</code><br>
-              <b>Ключ Flyer:</b> ${cfg.flyero?.configured ? '<span style="color:#15803d;font-weight:700">✓ Обнаружен на сервере (' + e(cfg.flyero?.keyMasked || 'задан') + ')</span>' : '<span style="color:#b45309;font-weight:700">✕ Задайте flyeroApiKey в файле secrets или вставьте выше</span>'}
+              <b>Ключ Flyer:</b> ${cfg.flyero?.configured ? '<span style="color:#15803d;font-weight:700">✓ Обнаружен (' + e(cfg.flyero?.keyMasked || 'задан') + ')</span>' : '<span style="color:#b45309;font-weight:700">✕ Не задан</span>'} ·
+              <b>Токен MGRAM:</b> ${cfg.mgram?.configured ? '<span style="color:#15803d;font-weight:700">✓ Обнаружен (' + e(cfg.mgram?.keyMasked || 'задан') + ')</span>' : '<span style="color:#b45309;font-weight:700">✕ Не задан</span>'}
             </div>
             <div style="display:flex;flex-direction:column;gap:6px">
               <label class="small" style="display:flex;align-items:center;gap:8px;cursor:pointer">
                 <input type="checkbox" id="adcab_flyero_enabled" ${cfg.flyero?.enabled !== false ? 'checked' : ''} style="width:auto">
-                <span>Включить обязательную стартовую рекламу Flyer (если ключ задан)</span>
+                <span>Включить обязательную стартовую рекламу Flyer (3 подписки раз в 24 часа)</span>
               </label>
               <label class="small" style="display:flex;align-items:center;gap:8px;cursor:pointer">
                 <input type="checkbox" id="adcab_flyero_outside_tg" ${cfg.flyero?.requireOutsideTg ? 'checked' : ''} style="width:auto">
                 <span>Требовать Flyer даже при открытии вне Telegram Mini App</span>
+              </label>
+              <label class="small" style="display:flex;align-items:center;gap:8px;cursor:pointer">
+                <input type="checkbox" id="adcab_mgram_enabled" ${cfg.mgram?.enabled !== false ? 'checked' : ''} style="width:auto">
+                <span>Включить рекламу ⚡ MGRAM рядом со всеми кнопками Adsgram (безлимит, пауза 2с)</span>
               </label>
               <label class="small" style="display:flex;align-items:center;gap:8px;cursor:pointer">
                 <input type="checkbox" id="adcab_linkni_enabled" ${cfg.linkni?.enabled !== false ? 'checked' : ''} style="width:auto">
@@ -5577,6 +6140,29 @@ export async function renderAdminAdsTab(ab: HTMLElement, ov: any, _reloadAdmin: 
       };
     }
 
+    const testMgramBtn = document.getElementById('adcab_test_mgram') as HTMLButtonElement | null;
+    if (testMgramBtn) {
+      testMgramBtn.onclick = async () => {
+        testMgramBtn.disabled = true;
+        try {
+          const r = await api('/admin/ads/mgram/test', {});
+          toast(r.message || 'MGRAM API подключён!');
+        } catch (err: any) {
+          toast(err?.message || 'Ошибка проверки MGRAM API', true);
+        } finally {
+          if (document.body.contains(testMgramBtn)) testMgramBtn.disabled = false;
+        }
+      };
+    }
+
+    const copyMgramWhBtn = document.getElementById('adcab_copy_mgram_wh');
+    if (copyMgramWhBtn) {
+      copyMgramWhBtn.onclick = () => {
+        const u = cfg.mgram?.webhookUrl || `${location.origin}/api/ads/mgram/webhook`;
+        navigator.clipboard?.writeText(u).then(() => toast('Webhook URL MGRAM скопирован')).catch(() => toast('Не удалось скопировать', true));
+      };
+    }
+
     const testLinkniBtn = document.getElementById('adcab_test_linkni') as HTMLButtonElement | null;
     if (testLinkniBtn) {
       testLinkniBtn.onclick = async () => {
@@ -5612,11 +6198,14 @@ export async function renderAdminAdsTab(ab: HTMLElement, ov: any, _reloadAdmin: 
         }
         const requireAdsgramS2S = !!(document.getElementById('adcab_require_s2s') as HTMLInputElement | null)?.checked;
         const linkniSellCode = (document.getElementById('adcab_linkni_sell') as HTMLInputElement | null)?.value?.trim();
-        const flyeroIntervalHours = Number((document.getElementById('adcab_flyero_hours') as HTMLInputElement | null)?.value ?? 4);
+        const flyeroIntervalHours = Number((document.getElementById('adcab_flyero_hours') as HTMLInputElement | null)?.value ?? 24);
         const flyeroEnabled = !!(document.getElementById('adcab_flyero_enabled') as HTMLInputElement | null)?.checked;
         const requireFlyeroOutsideTg = !!(document.getElementById('adcab_flyero_outside_tg') as HTMLInputElement | null)?.checked;
         const flyeroApiKey = (document.getElementById('adcab_flyero_key') as HTMLInputElement | null)?.value?.trim() || '';
         const clearFlyeroApiKey = !!(document.getElementById('adcab_flyero_clear_key') as HTMLInputElement | null)?.checked;
+        const mgramEnabled = !!(document.getElementById('adcab_mgram_enabled') as HTMLInputElement | null)?.checked;
+        const mgramApiKey = (document.getElementById('adcab_mgram_key') as HTMLInputElement | null)?.value?.trim() || '';
+        const clearMgramApiKey = !!(document.getElementById('adcab_mgram_clear_key') as HTMLInputElement | null)?.checked;
         const linkniEnabled = !!(document.getElementById('adcab_linkni_enabled') as HTMLInputElement | null)?.checked;
         await act(
           () =>
@@ -5629,6 +6218,9 @@ export async function renderAdminAdsTab(ab: HTMLElement, ov: any, _reloadAdmin: 
               requireFlyeroOutsideTg,
               ...(flyeroApiKey ? { flyeroApiKey } : {}),
               ...(clearFlyeroApiKey ? { clearFlyeroApiKey: true } : {}),
+              mgramEnabled,
+              ...(mgramApiKey ? { mgramApiKey } : {}),
+              ...(clearMgramApiKey ? { clearMgramApiKey: true } : {}),
               linkniEnabled,
             }),
           'Настройки рекламы сохранены'
@@ -5953,6 +6545,8 @@ window.__RPL_EXT__ = {
   getClientHeaders,
   syncTelegramAuth,
   runAdsgramBlock,
+  runMgramBlock,
+  startMgramCooldownTick,
   ensureFlyeroStartupGate,
   runLinkniFlow,
   renderClubSponsorsTab,
