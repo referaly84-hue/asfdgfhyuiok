@@ -10684,6 +10684,20 @@ function stripVenueDecorations(s: any) {
     .replace(/\s+/g, " ")
     .trim();
 }
+function sanitizeStadiumPhoto(raw: any): string | null {
+  let s = String(raw || "").trim();
+  if (!s) return null;
+  if (s.startsWith("/public/assets/")) s = s.slice("/public".length);
+  if (
+    s.startsWith("/assets/") ||
+    s.startsWith("/logos/") ||
+    s.startsWith("/uploads/") ||
+    /^https?:\/\/\S+$/i.test(s)
+  ) {
+    return s;
+  }
+  return null;
+}
 function normalizeStadiumRecord(raw: any): StadiumRecord {
   const pitchRaw = String(raw?.pitchType || "Гибридный");
   const pitchType = (STADIUM_PITCH_TYPES as readonly string[]).includes(pitchRaw)
@@ -10714,6 +10728,7 @@ function normalizeStadiumRecord(raw: any): StadiumRecord {
     lat: raw?.lat != null && raw.lat !== "" && Number.isFinite(Number(raw.lat)) ? Number(raw.lat) : null,
     lon: raw?.lon != null && raw.lon !== "" && Number.isFinite(Number(raw.lon)) ? Number(raw.lon) : null,
     recordAttendance: raw?.recordAttendance != null && raw.recordAttendance !== "" && Number.isFinite(Number(raw.recordAttendance)) ? Number(raw.recordAttendance) : null,
+    photo: sanitizeStadiumPhoto(raw?.photo),
     description: String(raw?.description || "").trim(),
     teamIds,
     teamId: primaryTeamId,
@@ -10738,6 +10753,7 @@ function createStadiumFromCatalog(cat: StadiumCatalogEntry, teamIds: string[] = 
     lat: cat.lat,
     lon: cat.lon,
     recordAttendance: cat.recordAttendance ?? null,
+    photo: cat.photo || null,
     description: cat.description,
     teamIds,
     teamId: teamIds[0] || null,
@@ -10869,6 +10885,7 @@ function ensureStadiumsSynced() {
       if (stRec.lat == null) stRec.lat = cat.lat;
       if (stRec.lon == null) stRec.lon = cat.lon;
       if (!stRec.recordAttendance && cat.recordAttendance) stRec.recordAttendance = cat.recordAttendance;
+      if (!stRec.photo && cat.photo) stRec.photo = cat.photo;
       if (!stRec.description || stRec.description.startsWith("Домашний стадион клуба")) stRec.description = cat.description;
     }
     t.stadiumId = stRec.id;
@@ -10876,6 +10893,16 @@ function ensureStadiumsSynced() {
     if (!t.city) t.city = stRec.city;
     if (t.lat == null && stRec.lat != null) t.lat = stRec.lat;
     if (t.lon == null && stRec.lon != null) t.lon = stRec.lon;
+  }
+  const catalogByNameCity = new Map<string, StadiumCatalogEntry>();
+  for (const cat of getAllCatalogArenas()) {
+    const cKey = `${normStadStr(cat.name)}|${normStadStr(cat.city)}`;
+    catalogByNameCity.set(cKey, cat);
+    if (cat.photo && !byNameCity.has(cKey)) {
+      const neutralRec = createStadiumFromCatalog(cat, []);
+      db.stadiums.push(neutralRec);
+      byNameCity.set(cKey, neutralRec);
+    }
   }
   const teamsByStadium = new Map<string, string[]>();
   for (const t of db.teams || []) {
@@ -10888,6 +10915,10 @@ function ensureStadiumsSynced() {
     const linked = teamsByStadium.get(st.id) || [];
     st.teamIds = [...new Set(linked)];
     st.teamId = st.teamIds[0] || null;
+    if (!st.photo) {
+      const catMatch = catalogByNameCity.get(`${normStadStr(st.name)}|${normStadStr(st.city)}`);
+      if (catMatch?.photo) st.photo = catMatch.photo;
+    }
   }
   for (const f of db.fixtures || []) {
     if (!f || f.neutralField || isFinalMatch(f)) continue;
@@ -17209,19 +17240,53 @@ ${refInfo()}
     const outHText = Array.isArray(sa.homeOutreachLabels) && sa.homeOutreachLabels.length ? sa.homeOutreachLabels.join(", ") : "";
     const outAText = Array.isArray(sa.awayOutreachLabels) && sa.awayOutreachLabels.length ? sa.awayOutreachLabels.join(", ") : "";
 
+    const customShowTitle = String(sa.customShowTitle || "").trim();
+    const customShowText = String(sa.customShowText || "").trim();
+    const customShowBudgetRub = Math.round(Number(sa.customShowBudgetRub || 0));
+    const customOutreachText = String(sa.customOutreachText || "").trim();
+    const customOutreachBudgetRub = Math.round(Number(sa.customOutreachBudgetRub || 0));
+    const customAwayPlanText = String(sa.customAwayPlanText || "").trim();
+    const customAwayBudgetRub = Math.round(Number(sa.customAwayBudgetRub || 0));
+
+    const showPromptLine = customShowText
+      ? `\n- Авторская предматчевая программа хозяев${customShowTitle ? ` «${customShowTitle}»` : ""}: ${customShowText} (выделенный бюджет продакшена: ${customShowBudgetRub.toLocaleString("ru-RU")} ₽${sa.showHighlights ? `; дополнительно: ${sa.showHighlights}` : ""}).`
+      : sa.showHighlights
+        ? `\n- Предматчевое шоу и оформление: ${sa.showHighlights}.`
+        : "\n- Предматчевое шоу: без специальной шоу-программы.";
+
+    const outHLine = customOutreachText
+      ? `\n- Творческая работа «${H}» с болельщиками: ${customOutreachText} (бюджет акции: ${customOutreachBudgetRub.toLocaleString("ru-RU")} ₽${outHText ? `; дополнительно: ${outHText}` : ""}).`
+      : outHText
+        ? `\n- Работа «${H}» с болельщиками: ${outHText}.`
+        : "";
+
+    const outALine = customAwayPlanText
+      ? `\n- План «${A}» по поддержке выезда: ${customAwayPlanText} (бюджет выезда: ${customAwayBudgetRub.toLocaleString("ru-RU")} ₽${outAText ? `; дополнительно: ${outAText}` : ""}).`
+      : outAText
+        ? `\n- Работа «${A}» с выездом: ${outAText}.`
+        : "";
+
+    const quotaAwayLine =
+      Number(sa.awayQuotaSeats || 0) <= 0
+        ? `квота гостей «${A}»: 0% (гостевой сектор не выделен, вся арена отдана хозяевам)`
+        : `квота гостей «${A}»: ${sa.effectiveAwayQuotaPct}% (${awaySeatsFmt} мест)`;
+
     const expectedPassTurnout = Number(sa.seasonPassExpectedAttendees || Math.round(Number(sa.seasonPassHolders || 0) * 0.91));
     const stNote =
       Number(sa.seasonPassHolders || 0) > 0
         ? `\n- Абонементы: у клуба ${Number(sa.seasonPassHolders).toLocaleString("ru-RU")} владельцев сезонных абонементов; обычно на домашний матч приходят 88–95% из них (на эту игру ожидается ~${expectedPassTurnout.toLocaleString("ru-RU")} чел., кто-то болеет/занят или пропускает не самый яркий матч), билеты для них бесплатные — 0 ₽. Итоговая посещаемость должна быть не ниже пришедших по абонементам + гостевой сектор.`
         : "";
 
+    const showCue = customShowText || sa.showHighlights || "";
+    const hasBudgetCheck = Boolean(customShowText || customOutreachText || customAwayPlanText);
+
     u += `4.2. СТАДИОН, БИЛЕТЫ, ПРЕДМАТЧЕВОЕ ШОУ И ТРИБУНЫ:
-- Арена и квоты: «${sa.arenaName}» (вместимость ${capFmt} мест${sa.roofLabel ? `, крыша: ${sa.roofLabel}` : ""}). Квота хозяев: ${sa.effectiveHomeQuotaPct ?? (100 - Number(sa.effectiveAwayQuotaPct || 10))}% (${homeSeatsFmt} мест), квота гостей «${A}»: ${sa.effectiveAwayQuotaPct}% (${awaySeatsFmt} мест).
-- Билеты и акции: средняя цена билета хозяев — ${sa.homeTicketPriceRub} ₽ (≈ ${Math.round((Number(sa.homeTicketPriceRub || 0) / 105) * 10) / 10} €; ${sa.priceFairnessLabel}; ориентир лиги ~${sa.fairAnchorRub} ₽)${awayDiscountNote}.${stNote}${sa.showHighlights ? `\n- Предматчевое шоу и оформление: ${sa.showHighlights}.` : "\n- Предматчевое шоу: без специальной шоу-программы."}${outHText ? `\n- Работа «${H}» с болельщиками: ${outHText}.` : ""}${outAText ? `\n- Работа «${A}» с выездом: ${outAText}.` : ""}${sa.homeAppealText ? `\n- Призыв «${H}» к своим болельщикам: «${sa.homeAppealText}».` : ""}${sa.awayAppealText ? `\n- Призыв «${A}» к выездному сектору: «${sa.awayAppealText}».` : ""}`;
+- Арена и квоты: «${sa.arenaName}» (вместимость ${capFmt} мест${sa.roofLabel ? `, крыша: ${sa.roofLabel}` : ""}). Квота хозяев: ${sa.effectiveHomeQuotaPct ?? (100 - Number(sa.effectiveAwayQuotaPct || 0))}% (${homeSeatsFmt} мест), ${quotaAwayLine}.
+- Билеты и акции: средняя цена билета хозяев — ${sa.homeTicketPriceRub} ₽ (≈ ${Math.round((Number(sa.homeTicketPriceRub || 0) / 105) * 10) / 10} €; ${sa.priceFairnessLabel}; ориентир лиги ~${sa.fairAnchorRub} ₽)${awayDiscountNote}.${stNote}${showPromptLine}${outHLine}${outALine}${sa.homeAppealText ? `\n- Призыв «${H}» к своим болельщикам: «${sa.homeAppealText}».` : ""}${sa.awayAppealText ? `\n- Призыв «${A}» к выездному сектору: «${sa.awayAppealText}».` : ""}`;
 
     if (isOpeningOrPre && (!settledAi || mode === "light")) {
       u += `
-- ЖИВАЯ ОЦЕНКА ТРИБУН НЕЙРОСЕТЬЮ (БЕЗ ФИКСИРОВАННЫХ +%): в реальном футболе ни одно шоу или призыв не гарантируют фиксированного «+X%» явки. Сам взвесь афишу, турнирную интригу, дерби/Матч тура, погоду и крышу, справедливость цены в ₽ (если цена заградительно огромная — 10 000–100 000 ₽ или в несколько раз выше рынка — разовые билеты купят буквально пару человек; если символическая ~105 ₽ / 1 € — придут почти все желающие), владельцев абонементов, шоу и работу с болельщиками — и ВЕРНИ реалистичный итог в "state_at_end.stadium_eval" (${mode === "light" ? 'или корневом "stadium_eval"' : ""}): {"totalAttendance": целое 0..${sa.capacity}, "awayFans": целое 0..${sa.awayQuotaSeats}, "atmosphereSummary": "1–2 живых предложения об атмосфере без %"}.${mode !== "light" && sa.showHighlights ? ` В ПРЕМАТЧЕ (РАЗДЕЛ 0) обязательно покажи предматчевое шоу (${sa.showHighlights}), реакцию трибун и настрой гостевого сектора!` : ""}
+- ЖИВАЯ ОЦЕНКА ТРИБУН НЕЙРОСЕТЬЮ (БЕЗ ФИКСИРОВАННЫХ +%): в реальном футболе ни одно шоу или призыв не гарантируют фиксированного «+X%» явки. Сам взвесь афишу, турнирную интригу, дерби/Матч тура, погоду и крышу, справедливость цены в ₽ (если цена заградительно огромная — 10 000–100 000 ₽ или в несколько раз выше рынка — разовые билеты купят буквально пару человек; если символическая ~105 ₽ / 1 € — придут почти все желающие), владельцев абонементов, шоу и работу с болельщиками.${hasBudgetCheck ? " ОБЯЗАТЕЛЬНО сопоставь размах задумки пользователя с выделенным ₽-бюджетом: если идея живая, искренняя и обеспечена реальным бюджетом — трибуны загораются; если заявлен «грандиозный масштаб» за 0 ₽ или копейки — отклик будет скромнее и с иронией!" : ""} ВЕРНИ реалистичный итог в "state_at_end.stadium_eval" (${mode === "light" ? 'или корневом "stadium_eval"' : ""}): {"totalAttendance": целое 0..${sa.capacity}, "awayFans": целое 0..${sa.awayQuotaSeats}, "atmosphereSummary": "1–2 живых предложения об атмосфере без %"}.${mode !== "light" && showCue ? ` В ПРЕМАТЧЕ (РАЗДЕЛ 0) обязательно живо опиши задуманное клубом шоу («${customShowTitle || showCue}»), реакцию трибун и атмосферу сектора!` : ""}
 
 `;
     } else if (settledAi) {
@@ -25219,6 +25284,7 @@ var pubTeam = (t, includePortrait = false) => {
       lat: stRec.lat,
       lon: stRec.lon,
       recordAttendance: stRec.recordAttendance,
+      photo: stRec.photo || null,
       description: stRec.description,
       teamIds: stRec.teamIds
     } : null,
@@ -29048,6 +29114,7 @@ app.post("/api/admin/stadium", admin, (req, res) => {
       lat: b.lat !== void 0 ? (b.lat === "" || b.lat == null ? null : Number(b.lat)) : (existing?.lat ?? null),
       lon: b.lon !== void 0 ? (b.lon === "" || b.lon == null ? null : Number(b.lon)) : (existing?.lon ?? null),
       recordAttendance: b.recordAttendance !== void 0 ? (b.recordAttendance === "" || b.recordAttendance == null ? null : Number(b.recordAttendance)) : (existing?.recordAttendance ?? null),
+      photo: b.photo !== void 0 ? sanitizeStadiumPhoto(b.photo) : (existing?.photo ?? null),
       description: b.description !== void 0 ? String(b.description || "").trim() : (existing?.description || ""),
       teamIds: targetTeamIds,
       teamId: targetTeamIds[0] || null,

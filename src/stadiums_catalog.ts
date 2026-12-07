@@ -15,6 +15,7 @@ export interface StadiumCatalogEntry {
   lat: number;
   lon: number;
   recordAttendance?: number | null;
+  photo?: string | null;
   description: string;
 }
 
@@ -35,6 +36,7 @@ export interface StadiumRecord {
   lat: number | null;
   lon: number | null;
   recordAttendance: number | null;
+  photo?: string | null;
   description: string;
   teamIds: string[];
   teamId: string | null;
@@ -78,6 +80,7 @@ const ARENAS: Record<string, StadiumCatalogEntry> = {
     lat: 59.9727,
     lon: 30.2214,
     recordAttendance: 64468,
+    photo: "/assets/aistudio/i__17__9a65f9e1.jpeg",
     description: "Высокотехнологичная крытая арена на Крестовском острове с раздвижной крышей, выкатным полем и климат-контролем, принимавшая матчи ЧМ-2018 и Евро-2020.",
   },
   krasnodar_park: {
@@ -96,6 +99,7 @@ const ARENAS: Record<string, StadiumCatalogEntry> = {
     lat: 45.0442,
     lon: 39.0293,
     recordAttendance: 35179,
+    photo: "/assets/aistudio/i__23__bfc720c4.jpeg",
     description: "Архитектурный стадион из натурального травертина рядом со знаменитым парком Галицкого. Отличается панорамным медиаэкраном по всему периметру чаши.",
   },
   rzd_arena: {
@@ -114,6 +118,7 @@ const ARENAS: Record<string, StadiumCatalogEntry> = {
     lat: 55.8036,
     lon: 37.7412,
     recordAttendance: 28800,
+    photo: "/assets/aistudio/i__13__c77f126e.jpeg",
     description: "Домашний стадион «Локомотива» в Черкизово — первый чисто футбольный стадион России нового поколения с крутой геометрией трибун и козырьком на вантах.",
   },
   lukoil_arena: {
@@ -132,6 +137,7 @@ const ARENAS: Record<string, StadiumCatalogEntry> = {
     lat: 55.8178,
     lon: 37.4404,
     recordAttendance: 44829,
+    photo: "/assets/aistudio/i__10__9da819c3.jpeg",
     description: "Арена «Спартака» в Тушино с красно-белым медиафасадом, музеем клуба и монументом гладиатора у северного входа.",
   },
   veb_arena: {
@@ -150,6 +156,7 @@ const ARENAS: Record<string, StadiumCatalogEntry> = {
     lat: 55.7916,
     lon: 37.5161,
     recordAttendance: 30000,
+    photo: "/assets/aistudio/i__12__bf1ee815.jpeg",
     description: "Домашний стадион ПФК ЦСКА на Песчаной улице с узнаваемой 38-этажной офисной башней в виде Кубка УЕФА в углу чаши.",
   },
   rostec_arena: {
@@ -168,6 +175,7 @@ const ARENAS: Record<string, StadiumCatalogEntry> = {
     lat: 54.6981,
     lon: 20.5338,
     recordAttendance: 35000,
+    photo: "/assets/aistudio/i__19__881cf8ff.jpeg",
     description: "Самый западный большой стадион России, возведённый на острове Октябрьском к ЧМ-2018. Домашняя арена «Балтики».",
   },
   vtb_arena: {
@@ -186,6 +194,7 @@ const ARENAS: Record<string, StadiumCatalogEntry> = {
     lat: 55.7915,
     lon: 37.5597,
     recordAttendance: 25716,
+    photo: "/assets/aistudio/i__11__56a4e858.jpeg",
     description: "Центральный стадион «Динамо» имени Льва Яшина в Петровском парке: футбольная и хоккейная арены объединены под единой обтекаемой крышей.",
   },
   ak_bars_arena: {
@@ -204,6 +213,7 @@ const ARENAS: Record<string, StadiumCatalogEntry> = {
     lat: 55.8209,
     lon: 49.1608,
     recordAttendance: 45105,
+    photo: "/assets/aistudio/i__24__9d060577.jpeg",
     description: "Один из крупнейших стадионов Поволжья на берегу Казанки, оформленный в виде водяной лилии. Принимал Универсиаду-2013 и ЧМ-2018.",
   },
   akhmat_arena: {
@@ -222,6 +232,7 @@ const ARENAS: Record<string, StadiumCatalogEntry> = {
     lat: 43.3235,
     lon: 45.7453,
     recordAttendance: 30597,
+    photo: "/assets/aistudio/i__26__3dcd68ab.jpeg",
     description: "Современный двухъярусный чисто футбольный стадион в Грозном с горячей поддержкой трибун и южным климатом.",
   },
   rostov_arena: {
@@ -240,6 +251,7 @@ const ARENAS: Record<string, StadiumCatalogEntry> = {
     lat: 47.2095,
     lon: 39.7377,
     recordAttendance: 43472,
+    photo: "/assets/aistudio/i__22__65e8ccfc.jpeg",
     description: "Арена на левом берегу Дона, построенная к ЧМ-2018. Отличается ажурным силуэтом крыши, повторяющим изгибы реки.",
   },
   solidarnost_arena: {
@@ -312,6 +324,7 @@ const ARENAS: Record<string, StadiumCatalogEntry> = {
     lat: 42.9056,
     lon: 47.6197,
     recordAttendance: 28000,
+    photo: "/assets/aistudio/i__18__275e649a.jpeg",
     description: "Главный стадион Дагестана на берегу Каспийского моря с вместительной чашей и горячей поддержкой махачкалинских болельщиков.",
   },
   spartakovec: {
@@ -348,6 +361,7 @@ const ARENAS: Record<string, StadiumCatalogEntry> = {
     lat: 51.6442,
     lon: 39.1489,
     recordAttendance: 10052,
+    photo: "/assets/aistudio/i__21__3c890802.jpeg",
     description: "Новый чисто футбольный стадион в Воронеже с четырьмя близкими к полю трибунами под козырьками и громкой огнеопасной атмосферой.",
   },
 
@@ -368,6 +382,7 @@ const ARENAS: Record<string, StadiumCatalogEntry> = {
     lat: 54.1731,
     lon: 37.6003,
     recordAttendance: 22000,
+    photo: "/assets/aistudio/i__25__4270be23.jpeg",
     description: "Центральный стадион в сердце Тулы рядом с Центральным парком, традиционно собирающий одну из самых высоких аудиторий в ФНЛ.",
   },
   trud_ulyanovsk: {
@@ -404,6 +419,7 @@ const ARENAS: Record<string, StadiumCatalogEntry> = {
     lat: 55.9958,
     lon: 92.8781,
     recordAttendance: 28000,
+    photo: "/assets/aistudio/i__31__d1aa7169.jpeg",
     description: "Знаковый сибирский стадион на острове Отдыха посреди Енисея, реконструированный к Универсиаде-2019.",
   },
   kamaz_arena: {
@@ -476,6 +492,7 @@ const ARENAS: Record<string, StadiumCatalogEntry> = {
     lat: 56.3372,
     lon: 43.9633,
     recordAttendance: 44899,
+    photo: "/assets/aistudio/i__14__44c4fc92.jpeg",
     description: "Монументальная колоннада на слиянии Оки и Волги — одна из главных арен ЧМ-2018 и принимающая площадка Суперкубка России.",
   },
   volgograd_arena: {
@@ -494,6 +511,7 @@ const ARENAS: Record<string, StadiumCatalogEntry> = {
     lat: 48.7344,
     lon: 44.5485,
     recordAttendance: 44872,
+    photo: "/assets/aistudio/i__15__7007dca6.jpeg",
     description: "Арена у подножия Мамаева кургана с фасадной решёткой в стиле салюта Победы — лидер посещаемости Первой лиги.",
   },
   lenina_khabarovsk: {
@@ -512,6 +530,7 @@ const ARENAS: Record<string, StadiumCatalogEntry> = {
     lat: 48.4878,
     lon: 135.0488,
     recordAttendance: 22000,
+    photo: "/assets/aistudio/i__29__5e4d1205.jpeg",
     description: "Главная дальневосточная арена на набережной Амура с самым протяжённым выездом в российском футболе.",
   },
   fisht: {
@@ -530,6 +549,7 @@ const ARENAS: Record<string, StadiumCatalogEntry> = {
     lat: 43.4022,
     lon: 39.9557,
     recordAttendance: 44873,
+    photo: "/assets/aistudio/i__16__e93ec6a9.jpeg",
     description: "Олимпийский стадион в Сириусе с силуэтом кавказской вершины, принимавший церемонии Олимпиады-2014 и четвертьфинал ЧМ-2018.",
   },
   urozhay_kostroma: {
@@ -566,6 +586,7 @@ const ARENAS: Record<string, StadiumCatalogEntry> = {
     lat: 57.0119,
     lon: 40.9619,
     recordAttendance: 16000,
+    photo: "/assets/aistudio/DJI_0080_d14f26d3.jpg",
     description: "Исторический стадион в Иванове, домашняя крепость «Текстильщика» с двумя длинными трибунами вдоль поля.",
   },
   luzhniki_bsa: {
@@ -584,6 +605,7 @@ const ARENAS: Record<string, StadiumCatalogEntry> = {
     lat: 55.7158,
     lon: 37.5537,
     recordAttendance: 102538,
+    photo: "/assets/aistudio/i__9__971fee07.jpeg",
     description: "Главный стадион России: финал ЧМ-2018, финал Лиги чемпионов-2008, финалы Кубка России и домашняя арена национальной сборной.",
   },
   ekaterinburg_arena: {
@@ -602,6 +624,7 @@ const ARENAS: Record<string, StadiumCatalogEntry> = {
     lat: 56.8325,
     lon: 60.5736,
     recordAttendance: 34000,
+    photo: "/assets/aistudio/i__28__9a7c9ee3.jpeg",
     description: "Самый восточный стадион ЧМ-2018, соединивший исторический сталинский ампир 1957 года с современной крытой чашей.",
   },
   neftyanik_ufa: {
@@ -620,6 +643,7 @@ const ARENAS: Record<string, StadiumCatalogEntry> = {
     lat: 54.8194,
     lon: 56.0653,
     recordAttendance: 15200,
+    photo: "/assets/aistudio/i__30__4aeba6c2.jpeg",
     description: "Чисто футбольный стадион ФК «Уфа» (BetBoom Арена) в северной части башкирской столицы.",
   },
   central_chelyabinsk: {
@@ -656,6 +680,7 @@ const ARENAS: Record<string, StadiumCatalogEntry> = {
     lat: 57.6295,
     lon: 39.8586,
     recordAttendance: 26000,
+    photo: "/assets/aistudio/6649a6686413882727e4d06f5564f_6fdf4b18.webp",
     description: "Стадион с вековой историей в центре Ярославля, домашняя арена ярославского «Шинника».",
   },
 
@@ -676,6 +701,7 @@ const ARENAS: Record<string, StadiumCatalogEntry> = {
     lat: 55.8851,
     lon: 37.4543,
     recordAttendance: 18636,
+    photo: "/assets/aistudio/i__20__d9679043.jpeg",
     description: "Современный чисто футбольный стадион в Химках, регулярно принимающий матчи молодёжной сборной России U21 и еврокубковые встречи.",
   },
 
@@ -1620,6 +1646,7 @@ const ARENAS: Record<string, StadiumCatalogEntry> = {
     lat: 54.1818,
     lon: 45.2015,
     recordAttendance: 44149,
+    photo: "/assets/aistudio/i__27__56194abc.jpeg",
     description: "Стадион ЧМ-2018 в форме солнца мордовского орнамента — главная арена Саранска и ФК «Шумбрат».",
   },
   central_orel: {
@@ -2128,6 +2155,7 @@ const ARENAS: Record<string, StadiumCatalogEntry> = {
     lat: 59.9519,
     lon: 30.2865,
     recordAttendance: 25000,
+    photo: "/assets/aistudio/__medium_1.jpg_af42a222.jpg",
     description: "Культовый стадион на Петровском острове Невы, хранящий историю ленинградского и петербургского футбола.",
   },
 };
@@ -2402,6 +2430,7 @@ export function makeDefaultStadiumFromTeam(t: any, idFactory: () => string): Sta
     lat: t?.lat != null && Number.isFinite(Number(t.lat)) ? Number(t.lat) : null,
     lon: t?.lon != null && Number.isFinite(Number(t.lon)) ? Number(t.lon) : null,
     recordAttendance: null,
+    photo: foreignPreset?.photo || null,
     description: t?.nationalForeign
       ? `Главная арена национальной сборной (${nameRaw}).`
       : `Домашний стадион клуба «${nameRaw}» (${city}).`,

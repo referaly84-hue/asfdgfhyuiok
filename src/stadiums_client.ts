@@ -140,10 +140,10 @@ function ensureStadiumsStyles() {
       background:var(--panel);
       border:1px solid var(--line);
       border-radius:12px;
-      padding:14px 16px;
+      padding:0;
+      overflow:hidden;
       display:flex;
       flex-direction:column;
-      gap:10px;
       cursor:pointer;
       transition:border-color .15s,box-shadow .15s,transform .12s;
       text-align:left;
@@ -152,6 +152,46 @@ function ensureStadiumsStyles() {
       border-color:var(--green);
       box-shadow:0 6px 18px rgba(13,47,33,0.09);
       transform:translateY(-1px);
+    }
+    .stad-card-media{
+      position:relative;
+      width:100%;
+      aspect-ratio:16 / 9;
+      background:linear-gradient(135deg,#0d2f21 0%,#154731 60%,#0f3625 100%);
+      overflow:hidden;
+      border-bottom:1px solid var(--line);
+      flex-shrink:0;
+    }
+    .stad-card-media img{
+      width:100%;
+      height:100%;
+      object-fit:cover;
+      display:block;
+      transition:transform .28s ease;
+    }
+    .stad-card:hover .stad-card-media img{transform:scale(1.03)}
+    .stad-card-media-empty{
+      width:100%;
+      height:100%;
+      display:flex;
+      flex-direction:column;
+      align-items:center;
+      justify-content:center;
+      gap:4px;
+      color:rgba(255,255,255,0.58);
+      font-size:12px;
+      font-weight:600;
+      letter-spacing:.02em;
+      background:
+        radial-gradient(ellipse at center,rgba(255,255,255,0.07) 0%,transparent 65%),
+        linear-gradient(135deg,#0d2f21 0%,#164630 100%);
+    }
+    .stad-card-body{
+      padding:13px 15px 14px;
+      display:flex;
+      flex-direction:column;
+      gap:10px;
+      flex:1;
     }
     .stad-card-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
     .stad-card-name{font:700 15px/1.25 Onest,sans-serif;color:var(--deep);margin:0}
@@ -172,6 +212,7 @@ function ensureStadiumsStyles() {
       gap:6px;
       align-items:center;
       padding-top:8px;
+      margin-top:auto;
       border-top:1px dashed var(--line);
     }
     .stad-club-chip{
@@ -187,6 +228,15 @@ function ensureStadiumsStyles() {
       color:var(--ink);
     }
     .stad-club-chip img{width:16px;height:16px;object-fit:contain;flex-shrink:0}
+    .stad-tbl-thumb{
+      width:52px;height:34px;border-radius:6px;object-fit:cover;flex-shrink:0;
+      border:1px solid var(--line);background:#0d2f21;display:block;
+    }
+    .stad-tbl-thumb-empty{
+      width:52px;height:34px;border-radius:6px;flex-shrink:0;
+      border:1px solid var(--line);background:#eef4f0;color:#64748b;
+      display:flex;align-items:center;justify-content:center;font-size:14px;
+    }
 
     .stad-pass-banner{
       background:linear-gradient(135deg,#0d2f21 0%,#184a34 65%,#113a28 100%);
@@ -199,6 +249,22 @@ function ensureStadiumsStyles() {
       justify-content:space-between;
       align-items:flex-start;
       gap:12px;
+    }
+    .stad-pass-photo{
+      width:100%;
+      aspect-ratio:16 / 8;
+      max-height:290px;
+      border-radius:12px;
+      overflow:hidden;
+      border:1px solid var(--line);
+      background:#0d2f21;
+      margin-bottom:14px;
+    }
+    .stad-pass-photo img{
+      width:100%;
+      height:100%;
+      object-fit:cover;
+      display:block;
     }
     .stad-pass-title{font:800 clamp(17px,2.2vw,21px)/1.2 Unbounded,sans-serif;color:#fff;margin:4px 0}
     .stad-pass-grid{
@@ -332,6 +398,12 @@ async function openStadiumModal(idOrTeamOrName: string, fallbackTeam?: any) {
           ${isAdmin ? `<button type="button" class="btn sm" id="stad_pass_edit" style="background:#f0c419;color:#0d2f21;font-weight:700">✏️ Редактировать арену</button>` : ""}
         </div>
       </div>
+
+      ${st.photo ? `
+        <div class="stad-pass-photo">
+          <img src="${esc(st.photo)}" alt="${esc(st.name)}" onerror="this.parentElement.remove()">
+        </div>
+      ` : ""}
 
       <div class="stad-pass-grid">
         <div class="stad-pass-stat">
@@ -578,6 +650,16 @@ function openAdminStadiumEditorModal(stadiumOrNull: any, allTeams: any[], onSave
       <label>Описание стадиона</label>
       <textarea id="se_desc" rows="3" placeholder="Краткая справка об архитектуре, истории и особенностях арены...">${esc(st?.description || "")}</textarea>
 
+      <div class="row" style="gap:12px;align-items:flex-end;margin-top:10px;flex-wrap:wrap">
+        <div style="flex:1;min-width:240px">
+          <label>Фотография арены (путь /assets/... или URL)</label>
+          <input id="se_photo" value="${esc(st?.photo || "")}" placeholder="/assets/aistudio/... или https://...">
+        </div>
+        <div id="se_photo_prev" style="width:128px;height:72px;border-radius:8px;border:1px solid var(--line);overflow:hidden;background:#f8faf9;display:${st?.photo ? "block" : "none"};flex-shrink:0">
+          ${st?.photo ? `<img src="${esc(st.photo)}" alt="" style="width:100%;height:100%;object-fit:cover;display:block" onerror="this.parentElement.style.display='none'">` : ""}
+        </div>
+      </div>
+
       <div style="margin-top:12px">
         <div class="row sp" style="gap:8px;margin-bottom:6px;flex-wrap:wrap">
           <label style="margin:0">Привязанные клубы (<span id="se_team_cnt">${initialTeams.size}</span>)</label>
@@ -637,6 +719,21 @@ function openAdminStadiumEditorModal(stadiumOrNull: any, allTeams: any[], onSave
         };
       }
 
+      const photoInp = mEl.querySelector("#se_photo") as HTMLInputElement | null;
+      const photoPrev = mEl.querySelector("#se_photo_prev") as HTMLElement | null;
+      if (photoInp && photoPrev) {
+        photoInp.oninput = () => {
+          const val = photoInp.value.trim();
+          if (!val) {
+            photoPrev.style.display = "none";
+            photoPrev.innerHTML = "";
+          } else {
+            photoPrev.style.display = "block";
+            photoPrev.innerHTML = `<img src="${esc(val)}" alt="" style="width:100%;height:100%;object-fit:cover;display:block" onerror="this.parentElement.style.display='none'">`;
+          }
+        };
+      }
+
       const close = () => mEl.remove();
       mEl.querySelector("#se_close")?.addEventListener("click", close);
       mEl.querySelector("#se_cancel")?.addEventListener("click", close);
@@ -659,6 +756,7 @@ function openAdminStadiumEditorModal(stadiumOrNull: any, allTeams: any[], onSave
           lat: (mEl.querySelector("#se_lat") as HTMLInputElement)?.value || null,
           lon: (mEl.querySelector("#se_lon") as HTMLInputElement)?.value || null,
           heating: !!(mEl.querySelector("#se_heat") as HTMLInputElement)?.checked,
+          photo: (mEl.querySelector("#se_photo") as HTMLInputElement)?.value || "",
           description: (mEl.querySelector("#se_desc") as HTMLTextAreaElement)?.value || "",
           teamIds: [...initialTeams],
           syncTeams: !!(mEl.querySelector("#se_sync") as HTMLInputElement)?.checked,
@@ -802,8 +900,15 @@ async function renderStadiumsPage(appEl: HTMLElement, stadiumIdParam?: string) {
                 ${list.map((s) => `
                   <tr data-open-stad-row="${esc(s.id)}" style="cursor:pointer">
                     <td class="l">
-                      <b>${esc(s.name)}</b>
-                      <div class="small muted">${esc(s.category || "")}</div>
+                      <div class="row" style="gap:10px;align-items:center">
+                        ${s.photo
+                          ? `<img class="stad-tbl-thumb" src="${esc(s.photo)}" alt="" loading="lazy" onerror="this.style.display='none';if(this.nextElementSibling)this.nextElementSibling.style.display='flex'"><div class="stad-tbl-thumb-empty" style="display:none">🏟️</div>`
+                          : `<div class="stad-tbl-thumb-empty">🏟️</div>`}
+                        <div>
+                          <b>${esc(s.name)}</b>
+                          <div class="small muted">${esc(s.category || "")}</div>
+                        </div>
+                      </div>
                     </td>
                     <td class="l">${esc(s.city)}</td>
                     <td class="l" style="white-space:normal;min-width:210px">
@@ -825,23 +930,30 @@ async function renderStadiumsPage(appEl: HTMLElement, stadiumIdParam?: string) {
         <div class="stad-cards">
           ${list.map((s) => `
             <button type="button" class="stad-card" data-open-stad-row="${esc(s.id)}">
-              <div class="stad-card-head">
-                <div style="min-width:0">
-                  <h3 class="stad-card-name">${esc(s.name)}</h3>
-                  <div class="stad-card-city">📍 ${esc(s.city)}${s.country && s.country !== "Россия" ? `, ${esc(s.country)}` : ""}${s.opened ? ` · с ${s.opened} г.` : ""}</div>
+              <div class="stad-card-media">
+                ${s.photo
+                  ? `<img src="${esc(s.photo)}" alt="${esc(s.name)}" loading="lazy" onerror="this.style.display='none';if(this.nextElementSibling)this.nextElementSibling.style.display='flex'"><div class="stad-card-media-empty" style="display:none"><span>🏟️</span><span>${esc(s.city || s.name)}</span></div>`
+                  : `<div class="stad-card-media-empty"><span>🏟️</span><span>${esc(s.city || s.name)}</span></div>`}
+              </div>
+              <div class="stad-card-body">
+                <div class="stad-card-head">
+                  <div style="min-width:0">
+                    <h3 class="stad-card-name">${esc(s.name)}</h3>
+                    <div class="stad-card-city">📍 ${esc(s.city)}${s.country && s.country !== "Россия" ? `, ${esc(s.country)}` : ""}${s.opened ? ` · с ${s.opened} г.` : ""}</div>
+                  </div>
+                  <div class="stad-cap-pill">${s.capacity ? fmtNum(s.capacity) : "—"}</div>
                 </div>
-                <div class="stad-cap-pill">${s.capacity ? fmtNum(s.capacity) : "—"}</div>
-              </div>
-              <div class="stad-card-specs">
-                <span class="tag sm" style="${pitchBadgeStyle(s.pitchType)}">${esc(s.pitchType)}</span>
-                <span class="tag sm">${esc(roofShortIcon(s.roof || ""))}</span>
-                ${s.heating ? `<span class="tag sm" title="Подогрев поля">🔥 Подогрев</span>` : ""}
-                ${s.category ? `<span class="tag sm">${esc(s.category)}</span>` : ""}
-              </div>
-              <div class="stad-clubs-row">
-                ${(s.teams || []).slice(0, 4).map(renderTeamChipHtml).join("")}
-                ${(s.teams || []).length > 4 ? `<span class="muted small">+ ещё ${s.teams.length - 4}</span>` : ""}
-                ${!(s.teams || []).length ? `<span class="muted small">Резервная / нейтральная арена</span>` : ""}
+                <div class="stad-card-specs">
+                  <span class="tag sm" style="${pitchBadgeStyle(s.pitchType)}">${esc(s.pitchType)}</span>
+                  <span class="tag sm">${esc(roofShortIcon(s.roof || ""))}</span>
+                  ${s.heating ? `<span class="tag sm" title="Подогрев поля">🔥 Подогрев</span>` : ""}
+                  ${s.category ? `<span class="tag sm">${esc(s.category)}</span>` : ""}
+                </div>
+                <div class="stad-clubs-row">
+                  ${(s.teams || []).slice(0, 4).map(renderTeamChipHtml).join("")}
+                  ${(s.teams || []).length > 4 ? `<span class="muted small">+ ещё ${s.teams.length - 4}</span>` : ""}
+                  ${!(s.teams || []).length ? `<span class="muted small">Резервная / нейтральная арена</span>` : ""}
+                </div>
               </div>
             </button>
           `).join("")}
@@ -1025,8 +1137,15 @@ async function renderAdminStadiumsTab(ab: HTMLElement, ov: any, onRefreshAdmin: 
             ${list.map((s) => `
               <tr>
                 <td class="l">
-                  <b>${esc(s.name)}</b>
-                  ${s.address ? `<div class="small muted">${esc(s.address)}</div>` : ""}
+                  <div class="row" style="gap:9px;align-items:center">
+                    ${s.photo
+                      ? `<img class="stad-tbl-thumb" src="${esc(s.photo)}" alt="" loading="lazy" onerror="this.style.display='none';if(this.nextElementSibling)this.nextElementSibling.style.display='flex'"><div class="stad-tbl-thumb-empty" style="display:none">🏟️</div>`
+                      : `<div class="stad-tbl-thumb-empty">🏟️</div>`}
+                    <div>
+                      <b>${esc(s.name)}</b>
+                      ${s.address ? `<div class="small muted">${esc(s.address)}</div>` : ""}
+                    </div>
+                  </div>
                 </td>
                 <td class="l">${esc(s.city)}</td>
                 <td class="l" style="white-space:normal;min-width:200px">

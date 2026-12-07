@@ -134,6 +134,17 @@ export const PRESET_ARTISTS: string[] = [
   "Местная поп-рок группа",
 ];
 
+export interface StadiumCreativePreviewRecord {
+  role: "home" | "away";
+  headline: string;
+  verdictBadge: string;
+  productionFitNote: string;
+  fanReactions: string[];
+  producerTip: string;
+  source: "ai" | "fallback";
+  evaluatedAt: string;
+}
+
 export interface StadiumMatchPlanRecord {
   fixtureId: string;
   season: string;
@@ -142,20 +153,31 @@ export interface StadiumMatchPlanRecord {
   awayTeamId: string;
   // Home configuration
   homeTicketPriceRub: number;
-  homeQuotaChoicePct: 7 | 10; // RPL can be reduced to 7 by home; FNL & Cup always 10
+  homeQuotaChoicePct: number; // Friendly: 0..50 chosen by home club; RPL fixed 7; FNL/Cup fixed 10
   showActivities: ShowActivityId[];
   starArtistName: string;
   bannerText: string;
   homeOutreach: FanOutreachId[];
   homeAppealText: string;
+  // User-authored Creative Workshop fields (home)
+  customShowTitle?: string;
+  customShowText?: string;
+  customShowBudgetRub?: number;
+  customOutreachText?: string;
+  customOutreachBudgetRub?: number;
+  creativePreviewHome?: StadiumCreativePreviewRecord | null;
   homeUpdatedAt?: string | null;
   homeConfiguredByClub?: boolean;
   // Away configuration
-  awayPaymentGuarantee: boolean; // In RPL unlocks full 10% even when home chose 7%
+  awayPaymentGuarantee: boolean;
   awayBuyoutPct: number; // 0..100 (% of effective away quota bought out by away club)
   awayResalePriceRub: number; // Resale price to own away fans in RUB (0 .. homeTicketPriceRub)
   awayOutreach: FanOutreachId[];
   awayAppealText: string;
+  // User-authored Creative Workshop fields (away)
+  customAwayPlanText?: string;
+  customAwayBudgetRub?: number;
+  creativePreviewAway?: StadiumCreativePreviewRecord | null;
   awayUpdatedAt?: string | null;
   awayConfiguredByClub?: boolean;
   // League mandatory Match of the Tour enforcement flag
@@ -181,11 +203,11 @@ export interface StadiumAiEvalRecord {
 }
 
 export interface QuotaRuleResolution {
-  ruleCode: "rpl_fixed_7" | "mandatory_10" | "neutral_50" | "standard_10";
+  ruleCode: "rpl_fixed_7" | "mandatory_10" | "neutral_50" | "standard_10" | "friendly_custom";
   ruleLabel: string;
   ruleExplanation: string;
   compCategory: "rpl" | "fnl" | "cup" | "other";
-  homeQuotaOptions: Array<7 | 10>;
+  homeQuotaOptions: number[];
   homeRequestedAwayQuotaPct: number;
   awayPaymentGuarantee: boolean;
   effectiveAwayQuotaPct: number;
@@ -268,6 +290,13 @@ export interface SettledAttendanceSummary extends MatchdayAttendanceForecast {
   awayAppealText: string;
   starArtistName: string;
   bannerText: string;
+  customShowTitle?: string;
+  customShowText?: string;
+  customShowBudgetRub?: number;
+  customOutreachText?: string;
+  customOutreachBudgetRub?: number;
+  customAwayPlanText?: string;
+  customAwayBudgetRub?: number;
   settledAt: string;
   recordBroken: boolean;
 }
@@ -719,7 +748,7 @@ export function getFixtureEditLockInfo(ctx: StadiumActivitiesServerContext, f: a
 export function resolveFixtureQuotaRule(
   ctx: StadiumActivitiesServerContext,
   f: any,
-  _plan?: Partial<StadiumMatchPlanRecord> | null
+  plan?: Partial<StadiumMatchPlanRecord> | null
 ): QuotaRuleResolution {
   const isNeutral = !!(f?.neutralField || ctx.isFinalMatch(f));
   const comp = String(f?.comp || "rpl").toLowerCase();
@@ -736,6 +765,23 @@ export function resolveFixtureQuotaRule(
       effectiveAwayQuotaPct: 50,
       effectiveHomeQuotaPct: 50,
       awayQuotaLockedReason: "Финал / нейтральный стадион",
+    };
+  }
+
+  if (comp === "friendly") {
+    const rawPct = plan?.homeQuotaChoicePct ?? 10;
+    const effAway = clamp(Math.round(Number.isFinite(Number(rawPct)) ? Number(rawPct) : 10), 0, 50);
+    return {
+      ruleCode: "friendly_custom",
+      ruleLabel: `Товарищеский матч: квоту гостей выдаёт клуб-хозяин (${effAway}%)`,
+      ruleExplanation: "На товарищеских играх размер гостевой квоты (от 0% до 50%) устанавливает сам принимающий клуб.",
+      compCategory: "other",
+      homeQuotaOptions: [0, 5, 10, 15, 25, 50],
+      homeRequestedAwayQuotaPct: effAway,
+      awayPaymentGuarantee: false,
+      effectiveAwayQuotaPct: effAway,
+      effectiveHomeQuotaPct: 100 - effAway,
+      awayQuotaLockedReason: null,
     };
   }
 
@@ -1133,12 +1179,21 @@ export function getOrBuildDefaultPlan(
         bannerText: "",
         homeOutreach: [],
         homeAppealText: "",
+        customShowTitle: "",
+        customShowText: "",
+        customShowBudgetRub: 0,
+        customOutreachText: "",
+        customOutreachBudgetRub: 0,
+        creativePreviewHome: null,
         homeConfiguredByClub: false,
         awayPaymentGuarantee: false,
         awayBuyoutPct: 0,
         awayResalePriceRub: defPrice,
         awayOutreach: [],
         awayAppealText: "",
+        customAwayPlanText: "",
+        customAwayBudgetRub: 0,
+        creativePreviewAway: null,
         awayConfiguredByClub: false,
         autoActivatedMotShow: false,
         settled: false,
@@ -1187,13 +1242,23 @@ export function getOrBuildDefaultPlan(
     }
   }
 
-  // Enforce fixed league quotas
-  plan.homeQuotaChoicePct = comp === "rpl" ? 7 : 10;
+  // Enforce fixed league quotas; friendly matches keep club-chosen 0..50% quota
+  if (comp === "friendly" && !(f?.neutralField || ctx.isFinalMatch(f))) {
+    const rawPct = plan.homeQuotaChoicePct ?? 10;
+    plan.homeQuotaChoicePct = clamp(Math.round(Number.isFinite(Number(rawPct)) ? Number(rawPct) : 10), 0, 50);
+  } else {
+    plan.homeQuotaChoicePct = comp === "rpl" ? 7 : 10;
+  }
   plan.awayPaymentGuarantee = false;
+  plan.customShowBudgetRub = clamp(Math.round(Number(plan.customShowBudgetRub || 0)), 0, 25_000_000);
+  plan.customOutreachBudgetRub = clamp(Math.round(Number(plan.customOutreachBudgetRub || 0)), 0, 10_000_000);
+  plan.customAwayBudgetRub = clamp(Math.round(Number(plan.customAwayBudgetRub || 0)), 0, 10_000_000);
 
   // Mandatory "Матч тура" activities rule!
-  // If Match of the Tour is about to run/settle and home club has < 2 activities, auto-launch the league Match-of-the-Tour package
-  if (opts?.autoEnforceMot && motInfo.isMatchOfTheTour) {
+  // Satisfied by either user-authored custom show program OR legacy show activities; if skipped before kickoff, auto-enforce base package.
+  const hasCustomMotShow = String(plan.customShowText || "").trim().length >= 18 &&
+    (Number(plan.customShowBudgetRub || 0) >= 150_000 || plan.showActivities.length >= 1 || String(plan.customOutreachText || "").trim().length >= 15);
+  if (opts?.autoEnforceMot && motInfo.isMatchOfTheTour && !hasCustomMotShow) {
     const currentActCount = plan.showActivities.length + (plan.homeOutreach.length > 0 ? 1 : 0);
     if (plan.showActivities.length < 2 || currentActCount < 2) {
       if (!plan.showActivities.includes("banners_tifo")) plan.showActivities.push("banners_tifo");
@@ -1646,12 +1711,15 @@ export function computePriceDemandBounds(
   }
 
   // Direct away fans also refuse absurd ticket prices (unless away club bought out & subsidized resale)
-  let maxAwayDirect = Math.max(0, awayQuotaSeats - awayBoughtSeats);
-  if (ratio >= 8.5) {
-    maxAwayDirect = clamp(Math.round(3 * Math.pow(8.5 / ratio, 1.2)), 0, 2);
+  const rawAwayDirectLeft = Math.max(0, awayQuotaSeats - awayBoughtSeats);
+  let maxAwayDirect = rawAwayDirectLeft;
+  if (rawAwayDirectLeft <= 0) {
+    maxAwayDirect = 0;
+  } else if (ratio >= 8.5) {
+    maxAwayDirect = clamp(Math.round(3 * Math.pow(8.5 / ratio, 1.2)), 0, Math.min(2, rawAwayDirectLeft));
   } else if (ratio > 1.35) {
     const awayFrac = clamp(Math.pow(1.35 / ratio, 2.35), 0.005, 1);
-    maxAwayDirect = Math.max(1, Math.round(maxAwayDirect * awayFrac));
+    maxAwayDirect = Math.min(rawAwayDirectLeft, Math.max(1, Math.round(rawAwayDirectLeft * awayFrac)));
   }
 
   let maxAwayBoughtTurnout = awayBoughtSeats;
@@ -1691,7 +1759,9 @@ export function computePreMatchPlanCosts(
 
   const awayQuotaSeats = isNeutral
     ? Math.floor(capacity * 0.5)
-    : Math.max(40, Math.round(capacity * (quotaRule.effectiveAwayQuotaPct / 100)));
+    : quotaRule.effectiveAwayQuotaPct <= 0
+      ? 0
+      : Math.max(40, Math.round(capacity * (quotaRule.effectiveAwayQuotaPct / 100)));
   const homeQuotaSeats = Math.max(100, capacity - awayQuotaSeats);
 
   const fairAnchor = getDefaultTicketPriceRub(comp, hComp);
@@ -1714,30 +1784,49 @@ export function computePreMatchPlanCosts(
   const stApplies = doesSeasonTicketCoverFixture(stCamp, f, ctx.isFinalMatch(f));
   const seasonPassHolders = stApplies && stCamp ? Math.min(homeQuotaSeats, stCamp.soldCount) : 0;
 
-  let homeShowCostRub = 0;
+  let legacyShowCostRub = 0;
   for (const actId of plan.showActivities || []) {
     const item = SHOW_ACTIVITY_CATALOG.find((x) => x.id === actId);
-    if (item) homeShowCostRub += getActivityCostRub(item, comp, hComp);
+    if (item) legacyShowCostRub += getActivityCostRub(item, comp, hComp);
   }
-  let homeOutreachCostRub = 0;
+  const customShowBudgetRub = clamp(Math.round(Number(plan.customShowBudgetRub || 0)), 0, 25_000_000);
+  const homeShowCostRub = legacyShowCostRub + customShowBudgetRub;
+
+  let legacyHomeOutreachCostRub = 0;
   for (const oId of plan.homeOutreach || []) {
     const item = FAN_OUTREACH_CATALOG.find((x) => x.id === oId);
-    if (item) homeOutreachCostRub += getActivityCostRub(item, comp, hComp);
+    if (item) legacyHomeOutreachCostRub += getActivityCostRub(item, comp, hComp);
   }
-  let awayOutreachCostRub = 0;
+  const customOutreachBudgetRub = clamp(Math.round(Number(plan.customOutreachBudgetRub || 0)), 0, 10_000_000);
+  const homeOutreachCostRub = legacyHomeOutreachCostRub + customOutreachBudgetRub;
+
+  let legacyAwayOutreachCostRub = 0;
   for (const oId of plan.awayOutreach || []) {
     const item = FAN_OUTREACH_CATALOG.find((x) => x.id === oId);
-    if (item) awayOutreachCostRub += getActivityCostRub(item, comp, aComp);
+    if (item) legacyAwayOutreachCostRub += getActivityCostRub(item, comp, aComp);
   }
+  const customAwayBudgetRub = clamp(Math.round(Number(plan.customAwayBudgetRub || 0)), 0, 10_000_000);
+  const awayOutreachCostRub = legacyAwayOutreachCostRub + customAwayBudgetRub;
 
-  const awayBuyoutPct = clamp(Math.round(Number(plan.awayBuyoutPct || 0)), 0, 100);
+  const awayBuyoutPct = awayQuotaSeats > 0 ? clamp(Math.round(Number(plan.awayBuyoutPct || 0)), 0, 100) : 0;
   const awayBoughtSeats = Math.round(awayQuotaSeats * (awayBuyoutPct / 100));
   const awayResale = awayBoughtSeats > 0 ? clamp(Math.round(Number(plan.awayResalePriceRub ?? price)), 0, price) : price;
   const awayBuyoutGrossRub = awayBoughtSeats * price;
 
-  const activeShowCount = (plan.showActivities || []).length;
-  const motCompliant = !motInfo.isMatchOfTheTour || (activeShowCount >= 2 || (activeShowCount >= 1 && (plan.homeOutreach?.length || 0) >= 1));
-  const motMissingCount = motInfo.isMatchOfTheTour ? Math.max(0, 2 - activeShowCount) : 0;
+  const hasCustomShow = String(plan.customShowText || "").trim().length >= 18;
+  const hasCustomOut = String(plan.customOutreachText || "").trim().length >= 15;
+  const hasCustomAway = String(plan.customAwayPlanText || "").trim().length >= 15;
+
+  const activeShowCount = (plan.showActivities || []).length + (hasCustomShow ? 1 : 0);
+  const outreachCountHome = (plan.homeOutreach || []).length + (hasCustomOut ? 1 : 0);
+  const outreachCountAway = (plan.awayOutreach || []).length + (hasCustomAway ? 1 : 0);
+
+  const motCompliant =
+    !motInfo.isMatchOfTheTour ||
+    (hasCustomShow && (customShowBudgetRub >= 150_000 || (plan.showActivities || []).length >= 1 || hasCustomOut)) ||
+    (plan.showActivities || []).length >= 2 ||
+    ((plan.showActivities || []).length >= 1 && outreachCountHome >= 1);
+  const motMissingCount = motInfo.isMatchOfTheTour ? (motCompliant ? 0 : Math.max(1, 2 - activeShowCount)) : 0;
 
   return {
     capacity,
@@ -1755,8 +1844,8 @@ export function computePreMatchPlanCosts(
     awayBuyoutGrossRub,
     awayOutreachCostRub,
     showCount: activeShowCount,
-    outreachCountHome: (plan.homeOutreach || []).length,
-    outreachCountAway: (plan.awayOutreach || []).length,
+    outreachCountHome,
+    outreachCountAway,
     isMatchOfTheTour: motInfo.isMatchOfTheTour,
     motCompliant,
     motMissingCount,
@@ -2003,6 +2092,12 @@ export function buildStadiumMatchImpact(ctx: StadiumActivitiesServerContext, f: 
     .filter(Boolean) as ShowActivityCatalogItem[];
 
   const showParts: string[] = [];
+  const customShowTitle = String(plan.customShowTitle || "").trim();
+  const customShowText = String(plan.customShowText || "").trim();
+  if (customShowTitle || customShowText) {
+    if (customShowTitle && customShowText) showParts.push(`«${customShowTitle}» — ${customShowText}`);
+    else showParts.push(customShowTitle || customShowText);
+  }
   for (const item of showItems) {
     if (item.id === "star_concert") {
       const art = (plan.starArtistName || "").trim() || "приглашённый хэдлайнер";
@@ -2023,6 +2118,18 @@ export function buildStadiumMatchImpact(ctx: StadiumActivitiesServerContext, f: 
   const awayOutreachItems = (plan.awayOutreach || [])
     .map((id) => FAN_OUTREACH_CATALOG.find((x) => x.id === id))
     .filter(Boolean) as FanOutreachCatalogItem[];
+
+  const customOutreachText = String(plan.customOutreachText || "").trim();
+  const customAwayPlanText = String(plan.customAwayPlanText || "").trim();
+
+  const homeOutreachLabels = [
+    ...(customOutreachText ? [customOutreachText] : []),
+    ...homeOutreachItems.map((x) => x.shortTitle),
+  ];
+  const awayOutreachLabels = [
+    ...(customAwayPlanText ? [customAwayPlanText] : []),
+    ...awayOutreachItems.map((x) => x.shortTitle),
+  ];
 
   const stId = ctx.resolveFixtureStadiumId(f);
   const stRec = stId ? ctx.findStadiumById(stId) : null;
@@ -2058,8 +2165,15 @@ export function buildStadiumMatchImpact(ctx: StadiumActivitiesServerContext, f: 
     showItems: showItems.map((x) => ({ id: x.id, title: x.shortTitle, icon: x.icon })),
     starArtistName: (plan.starArtistName || "").trim(),
     bannerText: (plan.bannerText || "").trim(),
-    homeOutreachLabels: homeOutreachItems.map((x) => x.shortTitle),
-    awayOutreachLabels: awayOutreachItems.map((x) => x.shortTitle),
+    customShowTitle,
+    customShowText,
+    customShowBudgetRub: clamp(Math.round(Number(plan.customShowBudgetRub || 0)), 0, 25_000_000),
+    customOutreachText,
+    customOutreachBudgetRub: clamp(Math.round(Number(plan.customOutreachBudgetRub || 0)), 0, 10_000_000),
+    customAwayPlanText,
+    customAwayBudgetRub: clamp(Math.round(Number(plan.customAwayBudgetRub || 0)), 0, 10_000_000),
+    homeOutreachLabels,
+    awayOutreachLabels,
     homeAppealText: (plan.homeAppealText || "").trim(),
     awayAppealText: (plan.awayAppealText || "").trim(),
     isMatchOfTheTour: base.isMatchOfTheTour,
@@ -2128,6 +2242,11 @@ export function settleMatchdayStadium(
     .filter(Boolean) as ShowActivityCatalogItem[];
 
   const showParts: string[] = [];
+  const customShowTitle = String(plan.customShowTitle || "").trim();
+  const customShowText = String(plan.customShowText || "").trim();
+  if (customShowTitle || customShowText) {
+    showParts.push(customShowTitle || customShowText.slice(0, 90));
+  }
   for (const item of showItems) {
     if (item.id === "star_concert") {
       showParts.push((plan.starArtistName || "").trim() ? `🎤 ${plan.starArtistName.trim()}` : "🎤 Выступление звезды");
@@ -2197,6 +2316,13 @@ export function settleMatchdayStadium(
     awayAppealText: (plan.awayAppealText || "").trim(),
     starArtistName: (plan.starArtistName || "").trim(),
     bannerText: (plan.bannerText || "").trim(),
+    customShowTitle,
+    customShowText,
+    customShowBudgetRub: clamp(Math.round(Number(plan.customShowBudgetRub || 0)), 0, 25_000_000),
+    customOutreachText: String(plan.customOutreachText || "").trim(),
+    customOutreachBudgetRub: clamp(Math.round(Number(plan.customOutreachBudgetRub || 0)), 0, 10_000_000),
+    customAwayPlanText: String(plan.customAwayPlanText || "").trim(),
+    customAwayBudgetRub: clamp(Math.round(Number(plan.customAwayBudgetRub || 0)), 0, 10_000_000),
     settledAt,
     recordBroken,
   };
@@ -3991,7 +4117,7 @@ export function registerStadiumActivitiesRoutes(app: Express, ctx: StadiumActivi
     }
   });
 
-  // Home Club updates Ticket Price (RUB), Quota (7% vs 10% in RPL), Pre-Match Show & Fan Outreach
+  // Home Club updates Ticket Price (RUB), Friendly Away Quota (0..50%), Pre-Match Creative Show & Audience Campaign
   app.post("/api/club/stadium/plan", ctx.needClub, (req: any, res: Response) => {
     try {
       const b = req.body || {};
@@ -4015,12 +4141,22 @@ export function registerStadiumActivitiesRoutes(app: Express, ctx: StadiumActivi
           return ctx.fail(res, "Укажите среднюю цену билета от 1 ₽ до 100 000 ₽", 400);
         }
         plan.homeTicketPriceRub = p;
-        // Clamp away resale price so it never exceeds host average price
         if (plan.awayResalePriceRub > p) plan.awayResalePriceRub = p;
       }
 
       const comp = String(f.comp || "rpl").toLowerCase();
-      plan.homeQuotaChoicePct = comp === "rpl" ? 7 : 10;
+      const isNeutral = !!(f?.neutralField || ctx.isFinalMatch(f));
+      if (comp === "friendly" && !isNeutral) {
+        if (b.homeQuotaChoicePct !== undefined) {
+          const qp = Math.round(Number(b.homeQuotaChoicePct));
+          if (!Number.isFinite(qp) || qp < 0 || qp > 50) {
+            return ctx.fail(res, "Гостевая квота в товарищеском матче должна быть от 0% до 50%", 400);
+          }
+          plan.homeQuotaChoicePct = qp;
+        }
+      } else {
+        plan.homeQuotaChoicePct = comp === "rpl" ? 7 : 10;
+      }
       plan.awayPaymentGuarantee = false;
 
       if (Array.isArray(b.showActivities)) {
@@ -4041,8 +4177,37 @@ export function registerStadiumActivitiesRoutes(app: Express, ctx: StadiumActivi
         plan.homeAppealText = String(b.homeAppealText || "").trim().slice(0, 160);
       }
 
-      // Check budget can reasonably cover show costs
+      // User-authored Creative Workshop fields
+      if (b.customShowTitle !== undefined) {
+        plan.customShowTitle = String(b.customShowTitle || "").trim().slice(0, 80);
+      }
+      if (b.customShowText !== undefined) {
+        plan.customShowText = String(b.customShowText || "").trim().slice(0, 500);
+      }
+      if (b.customShowBudgetRub !== undefined) {
+        const sb = Math.round(Number(b.customShowBudgetRub));
+        if (!Number.isFinite(sb) || sb < 0 || sb > 25_000_000) {
+          return ctx.fail(res, "Бюджет шоу-программы должен быть от 0 ₽ до 25 000 000 ₽", 400);
+        }
+        plan.customShowBudgetRub = sb;
+      }
+      if (b.customOutreachText !== undefined) {
+        plan.customOutreachText = String(b.customOutreachText || "").trim().slice(0, 450);
+      }
+      if (b.customOutreachBudgetRub !== undefined) {
+        const ob = Math.round(Number(b.customOutreachBudgetRub));
+        if (!Number.isFinite(ob) || ob < 0 || ob > 10_000_000) {
+          return ctx.fail(res, "Бюджет работы с аудиторией должен быть от 0 ₽ до 10 000 000 ₽", 400);
+        }
+        plan.customOutreachBudgetRub = ob;
+      }
+
       const preview = previewMatchdayAttendance(ctx, f, plan);
+      if (preview.awayQuotaSeats <= 0) {
+        plan.awayBuyoutPct = 0;
+      }
+
+      // Check budget can reasonably cover show & audience costs
       const tObj = ctx.team(req.tid);
       const showCostEur = rubToEur(preview.homeShowCostRub + preview.homeOutreachCostRub);
       const budgetEur = Math.round(Number(tObj?.budget || 0));
@@ -4071,7 +4236,7 @@ export function registerStadiumActivitiesRoutes(app: Express, ctx: StadiumActivi
     }
   });
 
-  // Away Club buys out away tickets from fixed 7%/10% quota, sets cheaper fan resale (RUB), rallies away fans
+  // Away Club buys out away tickets from active quota, sets fan resale price, creates custom away campaign
   app.post("/api/club/stadium/away-tickets", ctx.needClub, (req: any, res: Response) => {
     try {
       const b = req.body || {};
@@ -4088,12 +4253,27 @@ export function registerStadiumActivitiesRoutes(app: Express, ctx: StadiumActivi
       const db = ctx.getDb();
       ensureStadiumActivitiesDb(db);
       const plan = getOrBuildDefaultPlan(ctx, f, { persist: true });
-
+      const curQuota = resolveFixtureQuotaRule(ctx, f, plan);
       const comp = String(f.comp || "rpl").toLowerCase();
+      const isNeutral = !!(f?.neutralField || ctx.isFinalMatch(f));
       plan.awayPaymentGuarantee = false;
-      plan.homeQuotaChoicePct = comp === "rpl" ? 7 : 10;
+      if (comp !== "friendly" || isNeutral) {
+        plan.homeQuotaChoicePct = comp === "rpl" ? 7 : 10;
+      }
+
+      const curCap = resolveFixtureCapacity(ctx, f);
+      const curAwaySeats = isNeutral
+        ? Math.floor(curCap * 0.5)
+        : curQuota.effectiveAwayQuotaPct <= 0
+          ? 0
+          : Math.max(40, Math.round(curCap * (curQuota.effectiveAwayQuotaPct / 100)));
+
       if (b.awayBuyoutPct !== undefined) {
-        plan.awayBuyoutPct = clamp(Math.round(Number(b.awayBuyoutPct || 0)), 0, 100);
+        const pct = clamp(Math.round(Number(b.awayBuyoutPct || 0)), 0, 100);
+        if (pct > 0 && curAwaySeats <= 0) {
+          return ctx.fail(res, "Клуб-хозяин не выделил гостевую квоту (0%) на этот товарищеский матч", 400);
+        }
+        plan.awayBuyoutPct = pct;
       }
       if (b.awayResalePriceRub !== undefined) {
         const rp = Math.round(Number(b.awayResalePriceRub));
@@ -4112,6 +4292,16 @@ export function registerStadiumActivitiesRoutes(app: Express, ctx: StadiumActivi
       }
       if (b.awayAppealText !== undefined) {
         plan.awayAppealText = String(b.awayAppealText || "").trim().slice(0, 160);
+      }
+      if (b.customAwayPlanText !== undefined) {
+        plan.customAwayPlanText = String(b.customAwayPlanText || "").trim().slice(0, 450);
+      }
+      if (b.customAwayBudgetRub !== undefined) {
+        const ab = Math.round(Number(b.customAwayBudgetRub));
+        if (!Number.isFinite(ab) || ab < 0 || ab > 10_000_000) {
+          return ctx.fail(res, "Бюджет выездной кампании должен быть от 0 ₽ до 10 000 000 ₽", 400);
+        }
+        plan.customAwayBudgetRub = ab;
       }
 
       const preview = previewMatchdayAttendance(ctx, f, plan);
@@ -4139,6 +4329,140 @@ export function registerStadiumActivitiesRoutes(app: Express, ctx: StadiumActivi
       });
     } catch (err: any) {
       return ctx.fail(res, err?.message || "Ошибка оформления гостевых билетов", 500);
+    }
+  });
+
+  // Live Interactive AI Producer & Crowd Buzz preview for user-authored matchday ideas
+  app.post("/api/club/stadium/creative-preview", ctx.needClub, async (req: any, res: Response) => {
+    try {
+      const b = req.body || {};
+      const f = ctx.fx(String(b.fixtureId || ""));
+      if (!f) return ctx.fail(res, "Матч не найден", 404);
+      if (ctx.isIntraSquad(f)) return ctx.fail(res, "Недоступно для внутрикомандного спарринга", 400);
+
+      const isHomeRole = f.home === req.tid;
+      const isAwayRole = f.away === req.tid;
+      if (!isHomeRole && !isAwayRole) {
+        return ctx.fail(res, "Клуб не участвует в этом матче", 403);
+      }
+
+      if (!ctx.hasLLM?.() || !ctx.llmJSON || !ctx.aiCtxRun) {
+        return ctx.fail(res, "Модуль ИИ сейчас не настроен — вы можете сохранить свою программу, и она всё равно сработает на матче.", 503);
+      }
+
+      const hName = ctx.tn(f.home);
+      const aName = ctx.tn(f.away);
+      const myTeam = ctx.team(req.tid);
+      const oppName = isHomeRole ? aName : hName;
+      const compName = ctx.compName(f.comp);
+      const cap = resolveFixtureCapacity(ctx, f);
+      const motInfo = ctx.getMatchOfTheTourInfo(f);
+
+      let promptContext: Record<string, any> = {};
+      if (isHomeRole) {
+        const showTitle = String(b.customShowTitle || "").trim().slice(0, 80);
+        const showText = String(b.customShowText || "").trim().slice(0, 500);
+        const showBudget = clamp(Math.round(Number(b.customShowBudgetRub || 0)), 0, 25_000_000);
+        const outText = String(b.customOutreachText || "").trim().slice(0, 450);
+        const outBudget = clamp(Math.round(Number(b.customOutreachBudgetRub || 0)), 0, 10_000_000);
+        const appeal = String(b.homeAppealText || "").trim().slice(0, 160);
+        const priceRub = clamp(Math.round(Number(b.homeTicketPriceRub || 1000)), 1, 100_000);
+        const quotaPct = clamp(Math.round(Number(b.homeQuotaChoicePct ?? 10)), 0, 50);
+
+        if (!showTitle && !showText && !outText && !appeal) {
+          return ctx.fail(res, "Напишите свою задумку шоу или кампании для болельщиков, чтобы продюсер и трибуны могли на неё отреагировать.", 400);
+        }
+        promptContext = {
+          role: "хозяин матча",
+          club: hName,
+          opponent: oppName,
+          city: myTeam?.city || "",
+          comp: compName,
+          isMatchOfTheTour: motInfo.isMatchOfTheTour,
+          capacity: cap,
+          ticketPriceRub: priceRub,
+          awayQuotaPct: quotaPct,
+          showTitle,
+          showConcept: showText,
+          showBudgetRub: showBudget,
+          audienceCampaign: outText,
+          audienceBudgetRub: outBudget,
+          clubAppeal: appeal,
+        };
+      } else {
+        const awayText = String(b.customAwayPlanText || "").trim().slice(0, 450);
+        const awayBudget = clamp(Math.round(Number(b.customAwayBudgetRub || 0)), 0, 10_000_000);
+        const appeal = String(b.awayAppealText || "").trim().slice(0, 160);
+        const buyoutPct = clamp(Math.round(Number(b.awayBuyoutPct || 0)), 0, 100);
+        const resaleRub = clamp(Math.round(Number(b.awayResalePriceRub || 0)), 0, 100_000);
+
+        if (!awayText && !appeal && buyoutPct === 0) {
+          return ctx.fail(res, "Опишите задумку выездной поддержки или выберите выкуп сектора, чтобы оценить отклик фанатов.", 400);
+        }
+        promptContext = {
+          role: "команда в гостях",
+          club: aName,
+          opponent: oppName,
+          comp: compName,
+          awayBuyoutPct: buyoutPct,
+          awayResalePriceRub: resaleRub,
+          awayCampaign: awayText,
+          awayCampaignBudgetRub: awayBudget,
+          awayAppeal: appeal,
+        };
+      }
+
+      const sys =
+        "Ты остроумный футбольный шоу-продюсер стадиона и голос болельщиков в России. " +
+        "Клуб прислал свою авторскую идею предматчевой программы, акций для болельщиков и бюджет в рублях. " +
+        "Оцени живо и конкретно: насколько это цепляет живых людей на трибунах, и соразмерен ли указанный бюджет масштабу обещанного. " +
+        "Если бюджет 0 ₽ под грандиозный концерт мировой звезды и тысячу дронов — иронично подколи за нехватку сметы; если же идея искренняя, локальная, тёплая или смелая и с честным бюджетом — поддержи живо! " +
+        "Никаких сухих канцеляризмов и без упоминания «очков», «процентов рейтинга» или «алгоритма».";
+
+      const userPrompt = JSON.stringify({
+        ...promptContext,
+        outputSchema: {
+          headline: "яркий короткий заголовок задумки до 65 символов",
+          verdictBadge: "короткая метка 2-4 слова (например: 'Живая идея', 'Берёт за душу', 'Мало бюджета', 'Шумный движ', 'Пока сыровато')",
+          productionFitNote: "1-2 предложения о том, как идея выглядит на стадионе и хватает ли заложенного бюджета в рублях",
+          fanReactions: ["реальная реплика болельщика/ультрас №1 прямо по деталям задумки", "реплика болельщика/семьи №2"],
+          producerTip: "1 конкретный совет, как докрутить задумку перед матчем",
+        },
+      });
+
+      const ai = await ctx.aiCtxRun(() =>
+        ctx.llmJSON!(sys, userPrompt, { json: true, task: "stadium_creative_preview", temp: 0.85, max: 650 })
+      );
+
+      if (!ai || typeof ai !== "object" || (!ai.headline && !ai.productionFitNote)) {
+        return ctx.fail(res, "Не удалось получить развёрнутый отклик продюсера от ИИ. Попробуйте ещё раз.", 502);
+      }
+
+      const cleanStr = (v: any, maxLen: number) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, maxLen);
+      const previewRec: StadiumCreativePreviewRecord = {
+        role: isHomeRole ? "home" : "away",
+        headline: cleanStr(ai.headline, 80) || "Авторская программа на матч",
+        verdictBadge: cleanStr(ai.verdictBadge, 40) || "На рассмотрении",
+        productionFitNote: cleanStr(ai.productionFitNote, 260) || "",
+        fanReactions: Array.isArray(ai.fanReactions)
+          ? ai.fanReactions.map((x: any) => cleanStr(x, 180)).filter(Boolean).slice(0, 3)
+          : [],
+        producerTip: cleanStr(ai.producerTip, 200) || "",
+        source: "ai",
+        evaluatedAt: new Date().toISOString(),
+      };
+
+      const db = ctx.getDb();
+      ensureStadiumActivitiesDb(db);
+      const plan = getOrBuildDefaultPlan(ctx, f, { persist: true });
+      if (isHomeRole) plan.creativePreviewHome = previewRec;
+      else plan.creativePreviewAway = previewRec;
+      db.stadiumMatchPlans[f.id] = plan;
+      ctx.save();
+
+      res.json({ ok: 1, preview: previewRec });
+    } catch (err: any) {
+      return ctx.fail(res, err?.message || "Ошибка ИИ-оценки программы матча", 502);
     }
   });
 
