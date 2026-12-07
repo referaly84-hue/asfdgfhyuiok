@@ -174,10 +174,124 @@ function ensureStadiumActStyles() {
       font-family:inherit;font-size:13.5px;line-height:1.45;color:var(--ink);background:#fff;resize:vertical;
     }
     .sa-textarea:focus{outline:none;border-color:#0d2f21;box-shadow:0 0 0 2px rgba(13,47,33,.08)}
+
+    /* Reworked Club Stadium Workspace (.stx-*) */
+    .stx-wrap{display:flex;flex-direction:column;gap:14px}
+    .stx-num{font-variant-numeric:tabular-nums}
+    .stx-arena-hdr{
+      background:var(--deep);color:#fff;border-radius:10px;padding:18px 20px;
+      display:flex;flex-direction:column;gap:14px;border:1px solid rgba(255,255,255,0.08);
+    }
+    .stx-arena-top{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap}
+    .stx-eyebrow{font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#9fc4b0}
+    .stx-arena-title{font:700 20px/1.2 Unbounded,sans-serif;color:#fff;margin:4px 0 6px;letter-spacing:-.01em}
+    .stx-arena-meta{font-size:13px;color:#cfe3d6;display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center}
+    .stx-ghost-btn{
+      background:rgba(255,255,255,0.1);border:1px solid rgba(255,255,255,0.22);color:#fff;
+      border-radius:6px;padding:6px 12px;font-size:12.5px;font-weight:600;cursor:pointer;
+      white-space:nowrap;flex-shrink:0;transition:background .15s,border-color .15s;
+    }
+    .stx-ghost-btn:hover{background:rgba(255,255,255,0.18);border-color:rgba(255,255,255,0.38)}
+    .stx-kpi-strip{
+      display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;
+      padding-top:12px;border-top:1px solid rgba(255,255,255,0.12);
+    }
+    @media(max-width:760px){.stx-kpi-strip{grid-template-columns:repeat(2,minmax(0,1fr))}}
+    .stx-kpi-cell{min-width:0}
+    .stx-kpi-lbl{font-size:11.5px;color:#9fc4b0}
+    .stx-kpi-val{font-size:17px;font-weight:700;color:#fff;margin-top:2px;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .stx-subnav{
+      display:flex;gap:4px;background:var(--panel);border:1px solid var(--line);border-radius:9px;
+      padding:4px;overflow-x:auto;scrollbar-width:none;
+    }
+    .stx-subnav::-webkit-scrollbar{display:none}
+    .stx-subtab{
+      background:transparent;border:0;border-radius:6px;padding:8px 14px;cursor:pointer;
+      font-size:13.5px;font-weight:600;color:var(--muted);white-space:nowrap;flex-shrink:0;
+      display:inline-flex;align-items:center;gap:7px;transition:background .12s,color .12s;
+    }
+    .stx-subtab:hover{color:var(--ink);background:var(--soft)}
+    .stx-subtab.on{background:var(--deep);color:#fff}
+    .stx-subtab-note{font-size:11.5px;font-weight:700;opacity:.85}
+    .stx-subtab.on .stx-subtab-note{color:var(--yellow);opacity:1}
+    .stx-fx-rail{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px;scrollbar-width:thin}
+    .stx-fx-card{
+      text-align:left;padding:10px 12px;border-radius:8px;border:1px solid var(--line);
+      background:var(--panel);cursor:pointer;min-width:225px;flex-shrink:0;
+      display:flex;flex-direction:column;gap:5px;transition:border-color .14s,background .14s;
+    }
+    .stx-fx-card:hover{border-color:var(--green);background:#f5faf7}
+    .stx-fx-card.on{border-color:var(--deep);background:#eef6f0;box-shadow:inset 0 0 0 1px var(--deep)}
+    .stx-fx-top{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:11.5px;font-weight:700}
+    .stx-fx-match{display:flex;align-items:center;gap:7px;font-size:13.5px;font-weight:700;color:var(--ink)}
+    .stx-fx-match img{width:20px;height:20px;object-fit:contain;flex-shrink:0}
+    .stx-fx-match span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .stx-fx-meta{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+    .stx-mot-bar{
+      background:#fdfaf0;border:1px solid #e6c665;border-radius:9px;padding:12px 15px;
+      display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;
+    }
+    .stx-layout{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(300px,0.85fr);gap:16px;align-items:start}
+    @media(max-width:880px){.stx-layout{grid-template-columns:1fr}}
+    .stx-panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:18px}
+    .stx-block{padding-bottom:18px;margin-bottom:18px;border-bottom:1px solid var(--line)}
+    .stx-block:last-child{padding-bottom:0;margin-bottom:0;border-bottom:0}
+    .stx-block-hdr{display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+    .stx-block-title{font-size:14.5px;font-weight:700;color:var(--deep);margin:0}
+    .stx-block-meta{font-size:12.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+    .stx-opt-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+    @media(max-width:600px){.stx-opt-grid{grid-template-columns:1fr}}
+    .stx-opt{
+      display:flex;align-items:flex-start;gap:9px;padding:10px 11px;border:1px solid var(--line);
+      border-radius:8px;background:#fff;cursor:pointer;text-align:left;transition:border-color .12s,background .12s;
+    }
+    .stx-opt:hover{border-color:var(--green2);background:#f8fcf9}
+    .stx-opt.on{border-color:var(--green);background:#eff8f2;box-shadow:inset 0 0 0 1px var(--green)}
+    .stx-opt input[type="checkbox"]{width:auto;margin:3px 0 0;flex-shrink:0;accent-color:var(--deep)}
+    .stx-opt-head{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+    .stx-opt-title{font-size:13px;font-weight:700;color:var(--ink);line-height:1.25}
+    .stx-opt-cost{font-size:12px;font-weight:700;color:var(--deep);font-variant-numeric:tabular-nums;white-space:nowrap;flex-shrink:0}
+    .stx-opt-desc{font-size:12px;color:var(--muted);line-height:1.35;margin-top:3px}
+    .stx-presets{display:flex;gap:6px;flex-wrap:wrap}
+    .stx-preset{
+      border:1px solid var(--line);background:#fff;color:var(--ink);border-radius:6px;
+      padding:5px 10px;font-size:12px;font-weight:600;cursor:pointer;font-variant-numeric:tabular-nums;
+      white-space:nowrap;flex-shrink:0;transition:border-color .12s,background .12s,color .12s;
+    }
+    .stx-preset:hover{border-color:var(--green);background:var(--soft)}
+    .stx-preset.on{background:var(--deep);border-color:var(--deep);color:var(--yellow);font-weight:700}
+    .stx-preset:disabled{opacity:.48;cursor:not-allowed}
+    .stx-note{
+      margin-top:10px;padding:9px 12px;border-radius:7px;font-size:12.5px;line-height:1.45;
+      background:var(--soft);border:1px solid var(--line);color:var(--ink);
+    }
+    .stx-note.warn{background:#fef2f2;border-color:#fca5a5;color:#991b1b}
+    .stx-note.caution{background:#fffbeb;border-color:#fcd34d;color:#92400e}
+    .stx-note.good{background:#eff8f2;border-color:#a7d7b8;color:#14532d}
+    .stx-ledger{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px 18px;position:sticky;top:64px}
+    .stx-bowl-box{padding-bottom:14px;margin-bottom:14px;border-bottom:1px solid var(--line)}
+    .stx-bowl-legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12px;color:var(--muted);margin-top:8px;font-variant-numeric:tabular-nums}
+    .stx-bowl-item{display:inline-flex;align-items:center;gap:6px}
+    .stx-swatch{width:10px;height:10px;border-radius:2px;display:inline-block;flex-shrink:0}
+    .stx-row{
+      display:flex;justify-content:space-between;align-items:baseline;gap:10px;
+      padding:7px 0;border-bottom:1px solid var(--soft);font-size:13px;
+    }
+    .stx-row:last-child{border-bottom:0}
+    .stx-row.total{border-top:1px solid var(--line);border-bottom:0;margin-top:6px;padding-top:10px;font-size:14px}
+    .stx-kv-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;padding:14px 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line);margin:12px 0}
+    @media(max-width:740px){.stx-kv-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+    .stx-kv-lbl{font-size:12px;color:var(--muted)}
+    .stx-kv-val{font-size:17px;font-weight:700;color:var(--deep);margin-top:2px;font-variant-numeric:tabular-nums}
+    .stx-kv-sub{font-size:11.5px;color:var(--muted);margin-top:2px;font-variant-numeric:tabular-nums}
+    .stx-fill-wrap{display:inline-flex;align-items:center;gap:8px;justify-content:flex-end}
+    .stx-fill-track{width:64px;height:6px;background:var(--soft);border-radius:99px;overflow:hidden;border:1px solid var(--line)}
+    .stx-fill-bar{height:100%;background:var(--green);border-radius:99px}
   `;
 }
 
 let SELECTED_CLUB_FID = "";
+let STADIUM_SUBTAB: "matchday" | "season" | "history" = "matchday";
 let PR_FILTER_COMP = "";
 let PR_SEARCH_Q = "";
 let PR_ONLY_ACTIVE = false;
@@ -1158,6 +1272,82 @@ async function renderClubCommunityTab(
   paintAll();
 }
 
+function renderStadiumBowlSvg(opts: {
+  capacity: number;
+  homeQuotaSeats: number;
+  awayQuotaSeats: number;
+  seasonPassHolders: number;
+  awayBoughtSeats: number;
+  isAwayRole: boolean;
+}): string {
+  const cap = Math.max(100, opts.capacity);
+  const awaySeats = Math.min(cap, Math.max(0, opts.awayQuotaSeats));
+  const passSeats = Math.min(Math.max(0, cap - awaySeats), Math.max(0, opts.seasonPassHolders));
+  const homeGenSeats = Math.max(0, cap - awaySeats - passSeats);
+
+  // Total inner perimeter = 1000 linear units around the stadium bowl
+  const awayFrac = awaySeats / cap;
+  const passFrac = passSeats / cap;
+  const awayPctLabel = Math.round(awayFrac * 100);
+  const homePctLabel = 100 - awayPctLabel;
+  const passOfCapPct = Math.round(passFrac * 100);
+
+  // Visual proportional widths along a top/bottom architectural sector schematic (viewBox 320x136)
+  // Top + Bottom + Left tribunes = Home & Season Pass; Right tribune = Away sector (or wider when 50/50 neutral)
+  const isNeutral = awayFrac >= 0.45;
+  const passWidth = passSeats > 0 ? Math.max(18, Math.min(184, Math.round(184 * (passSeats / Math.max(1, cap - awaySeats))))) : 0;
+  const awayBoughtRatio = opts.awayBoughtSeats > 0 && awaySeats > 0 ? Math.min(1, opts.awayBoughtSeats / awaySeats) : 0;
+  const awayClipId = `stx_away_clip_${awaySeats}_${Math.round(awayBoughtRatio * 100)}`;
+  const awayFillH = Math.round(112 * awayBoughtRatio);
+  const awayFillY = 122 - awayFillH;
+
+  return `
+    <svg viewBox="0 0 320 132" width="100%" height="132" style="display:block;max-width:100%;height:auto" role="img" aria-label="Схема распределения секторов стадиона">
+      <defs>
+        ${isNeutral ? `
+          <clipPath id="${awayClipId}">
+            <path d="M 162 10 H 288 A 22 22 0 0 1 310 32 V 100 A 22 22 0 0 1 288 122 H 162 Z"/>
+          </clipPath>
+        ` : `
+          <clipPath id="${awayClipId}">
+            <path d="M 262 10 H 288 A 22 22 0 0 1 310 32 V 100 A 22 22 0 0 1 288 122 H 262 Z"/>
+          </clipPath>
+        `}
+      </defs>
+      <!-- Outer bowl -->
+      <rect x="4" y="4" width="312" height="124" rx="28" fill="#eff4f0" stroke="#cdd9d0" stroke-width="1.5"/>
+
+      ${isNeutral ? `
+        <!-- Neutral 50/50 Split Bowl -->
+        <path d="M 32 10 H 158 V 122 H 32 A 22 22 0 0 1 10 100 V 32 A 22 22 0 0 1 32 10 Z" fill="#2f7d55"/>
+        <path d="M 162 10 H 288 A 22 22 0 0 1 310 32 V 100 A 22 22 0 0 1 288 122 H 162 Z" fill="${opts.isAwayRole ? "#93c5fd" : "#94a3b8"}"/>
+        ${awayBoughtRatio > 0 ? `<rect x="162" y="${awayFillY}" width="148" height="${awayFillH}" fill="#1d4ed8" clip-path="url(#${awayClipId})"/>` : ""}
+      ` : `
+        <!-- Home Main Bowl (Top, Left, Bottom) -->
+        <rect x="10" y="10" width="248" height="112" rx="22" fill="#2f7d55"/>
+        ${passWidth > 0 ? `<rect x="34" y="10" width="${passWidth}" height="20" rx="4" fill="#f0c419"/>` : ""}
+        <!-- Away Visitor Sector (East Stand) -->
+        <path d="M 262 10 H 288 A 22 22 0 0 1 310 32 V 100 A 22 22 0 0 1 288 122 H 262 Z" fill="${opts.isAwayRole ? "#93c5fd" : "#94a3b8"}"/>
+        ${awayBoughtRatio > 0 ? `<rect x="262" y="${awayFillY}" width="48" height="${awayFillH}" fill="#1d4ed8" clip-path="url(#${awayClipId})"/>` : ""}
+      `}
+
+      <!-- Pitch -->
+      <rect x="42" y="32" width="214" height="68" rx="4" fill="#1b5c3f" stroke="#e9f2ea" stroke-width="1.5"/>
+      <line x1="149" y1="32" x2="149" y2="100" stroke="#e9f2ea" stroke-width="1.2" opacity="0.85"/>
+      <circle cx="149" cy="66" r="14" fill="none" stroke="#e9f2ea" stroke-width="1.2" opacity="0.85"/>
+      <circle cx="149" cy="66" r="2" fill="#e9f2ea"/>
+      <rect x="42" y="47" width="24" height="38" fill="none" stroke="#e9f2ea" stroke-width="1.2" opacity="0.85"/>
+      <rect x="232" y="47" width="24" height="38" fill="none" stroke="#e9f2ea" stroke-width="1.2" opacity="0.85"/>
+      <text x="149" y="69" text-anchor="middle" fill="#e9f2ea" font-size="9" font-weight="700" font-family="Onest,sans-serif" opacity="0.9">ПОЛЕ</text>
+    </svg>
+    <div class="stx-bowl-legend">
+      <span class="stx-bowl-item"><span class="stx-swatch" style="background:#2f7d55"></span>Хозяева: <b>${saNum(homeGenSeats)}</b> (${homePctLabel}%)</span>
+      ${passSeats > 0 ? `<span class="stx-bowl-item"><span class="stx-swatch" style="background:#f0c419"></span>Абонементы: <b>${saNum(passSeats)}</b> (${passOfCapPct}%)</span>` : ""}
+      <span class="stx-bowl-item"><span class="stx-swatch" style="background:${opts.isAwayRole ? (awayBoughtRatio > 0 ? "#1d4ed8" : "#60a5fa") : "#64748b"}"></span>Гости: <b>${saNum(awaySeats)}</b> (${awayPctLabel}%)${opts.awayBoughtSeats > 0 ? ` · выкуп ${saNum(opts.awayBoughtSeats)}` : ""}</span>
+    </div>
+  `;
+}
+
 async function renderClubStadiumTab(
   container: HTMLElement,
   clubData: any,
@@ -1174,7 +1364,7 @@ async function renderClubStadiumTab(
 
   let hub = clubData?.stadiumMatchday || null;
   if (!hub && typeof api === "function") {
-    container.innerHTML = `<div class="panel"><div class="empty">Загрузка билетов и расписания стадиона…</div></div>`;
+    container.innerHTML = `<div class="panel"><div class="empty">Загрузка данных арены и билетной программы…</div></div>`;
     try {
       hub = await api(`/club/matchday-hub?teamId=${encodeURIComponent(tid)}`);
     } catch (err: any) {
@@ -1186,6 +1376,7 @@ async function renderClubStadiumTab(
   const upcoming: any[] = hub?.upcoming || [];
   if (preselectFid && upcoming.some((u) => u.fixtureId === preselectFid)) {
     SELECTED_CLUB_FID = preselectFid;
+    STADIUM_SUBTAB = "matchday";
   } else if (!SELECTED_CLUB_FID || !upcoming.some((u) => u.fixtureId === SELECTED_CLUB_FID)) {
     const motPending = upcoming.find((u) => u.role === "home" && u.isMatchOfTheTour && !u.forecast?.motCompliant);
     SELECTED_CLUB_FID = (motPending || upcoming[0])?.fixtureId || "";
@@ -1193,6 +1384,60 @@ async function renderClubStadiumTab(
 
   const recentSettled: any[] = hub?.recentSettled || [];
   const motPendingCount = Number(hub?.motNeedActionCount || 0);
+  const stState = hub?.seasonTicket || null;
+  if (stState && ST_DRAFT.teamId !== tid) {
+    ST_DRAFT.teamId = tid;
+    ST_DRAFT.priceRub = Number(stState.fairPassAnchorRub || 15000);
+    ST_DRAFT.quotaPct = 25;
+    ST_DRAFT.includeCup = true;
+  }
+
+  // Arena identity & aggregate KPIs
+  const team = clubData?.team || {};
+  const stadInfo = team.stadiumInfo || {};
+  const arenaName = stadInfo.name || team.stadium || hub?.upcoming?.find((u: any) => u.role === "home")?.stadiumName || "Стадион клуба";
+  const arenaCity = stadInfo.city || team.city || "";
+  const arenaCap = Number(stadInfo.capacity || upcoming.find((u: any) => u.role === "home")?.forecast?.capacity || stState?.capacity || 0);
+  const arenaSpecs = [
+    arenaCap > 0 ? `${saNum(arenaCap)} мест` : "",
+    stadInfo.roof || "",
+    stadInfo.pitchType || "",
+  ].filter(Boolean);
+
+  const homeSettled = recentSettled.filter((r) => r.isHome && r.attendance);
+  const avgAttPool = homeSettled.length ? homeSettled : recentSettled.filter((r) => r.attendance);
+  const avgAtt = avgAttPool.length
+    ? Math.round(avgAttPool.reduce((s, r) => s + Number(r.attendance?.total || 0), 0) / avgAttPool.length)
+    : 0;
+  const avgFill = avgAttPool.length
+    ? Math.round(avgAttPool.reduce((s, r) => s + Number(r.attendance?.pct || 0), 0) / avgAttPool.length)
+    : 0;
+  const totalHomeNetRub = homeSettled.reduce((s, r) => s + Number(r.attendance?.homeNetRub || 0), 0);
+
+  let stSummaryKpi = "Не оформлены";
+  let stTabTag = "";
+  if (stState) {
+    if (stState.launched && stState.campaign) {
+      const c = stState.campaign;
+      const isPending =
+        stState.status === "pending" ||
+        c.status === "pending" ||
+        (!c.evaluatedAt && Number(c.soldCount || 0) <= 0 && c.status !== "evaluated");
+      if (isPending) {
+        stSummaryKpi = "На проверке";
+        stTabTag = "на проверке";
+      } else {
+        stSummaryKpi = `${saNum(c.soldCount)} / ${saNum(c.maxQuotaSeats)}`;
+        stTabTag = `${saNum(c.soldCount)} шт.`;
+      }
+    } else if (stState.rplWindowClosed) {
+      stSummaryKpi = "Окно закрыто";
+      stTabTag = "закрыто";
+    } else {
+      stSummaryKpi = "Приём заявок";
+      stTabTag = "открыто";
+    }
+  }
 
   const selectedFx = upcoming.find((x) => x.fixtureId === SELECTED_CLUB_FID) || upcoming[0] || null;
   const draft = selectedFx
@@ -1212,15 +1457,217 @@ async function renderClubStadiumTab(
       }
     : null;
 
-  const paintEditor = () => {
-    const editorHost = container.querySelector("#sa_editor_host") as HTMLElement | null;
-    if (!editorHost || !selectedFx || !draft) return;
+  container.innerHTML = `
+    <div class="stx-wrap">
+      <div class="stx-arena-hdr">
+        <div class="stx-arena-top">
+          <div style="min-width:0;flex:1">
+            <div class="stx-eyebrow">Домашняя арена${arenaCity ? ` · ${saEsc(arenaCity)}` : ""}</div>
+            <h2 class="stx-arena-title">${saEsc(arenaName)}</h2>
+            <div class="stx-arena-meta">
+              ${arenaSpecs.length ? arenaSpecs.map((sp) => `<span>${saEsc(sp)}</span>`).join("<span>·</span>") : "<span>Параметры арены</span>"}
+            </div>
+          </div>
+          <button type="button" class="stx-ghost-btn" data-open-stadium="${saEsc(team.stadiumId || tid)}">Паспорт арены</button>
+        </div>
+
+        <div class="stx-kpi-strip">
+          <div class="stx-kpi-cell">
+            <div class="stx-kpi-lbl">Вместимость</div>
+            <div class="stx-kpi-val">${arenaCap > 0 ? `${saNum(arenaCap)} мест` : "—"}</div>
+          </div>
+          <div class="stx-kpi-cell">
+            <div class="stx-kpi-lbl">Абонементы</div>
+            <div class="stx-kpi-val">${saEsc(stSummaryKpi)}</div>
+          </div>
+          <div class="stx-kpi-cell">
+            <div class="stx-kpi-lbl">Средняя явка</div>
+            <div class="stx-kpi-val">${avgAtt > 0 ? `${saNum(avgAtt)} (${avgFill}%)` : "—"}</div>
+          </div>
+          <div class="stx-kpi-cell">
+            <div class="stx-kpi-lbl">Домашние сборы (нетто)</div>
+            <div class="stx-kpi-val" style="color:${homeSettled.length ? (totalHomeNetRub < 0 ? "#fca5a5" : "#a7f3d0") : "#fff"}">${homeSettled.length ? saRub(totalHomeNetRub) : "—"}</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="stx-subnav" role="tablist">
+        <button type="button" class="stx-subtab ${STADIUM_SUBTAB === "matchday" ? "on" : ""}" data-stx-tab="matchday">
+          <span>План на матч-день</span>
+          ${motPendingCount > 0 ? `<span class="stx-subtab-note">Матч тура: ${motPendingCount}</span>` : upcoming.length ? `<span class="stx-subtab-note">${upcoming.length}</span>` : ""}
+        </button>
+        ${stState ? `
+          <button type="button" class="stx-subtab ${STADIUM_SUBTAB === "season" ? "on" : ""}" data-stx-tab="season">
+            <span>Абонементы</span>
+            ${stTabTag ? `<span class="stx-subtab-note">${saEsc(stTabTag)}</span>` : ""}
+          </button>
+        ` : ""}
+        <button type="button" class="stx-subtab ${STADIUM_SUBTAB === "history" ? "on" : ""}" data-stx-tab="history">
+          <span>Отчёты и явка</span>
+          <span class="stx-subtab-note">${recentSettled.length}</span>
+        </button>
+      </div>
+
+      <div id="stx_workspace_host"></div>
+    </div>
+  `;
+
+  const syncMatchdayDerived = () => {
+    const ws = container.querySelector("#stx_workspace_host") as HTMLElement | null;
+    if (!ws || !selectedFx || !draft) return;
+    const est = computeClientKnownParams(hub, selectedFx, draft);
+    const priceEurText = (est.price / est.rubPerEur).toFixed(est.price < 500 ? 2 : 1).replace(/\.0$/, "");
+
+    if (selectedFx.role === "home") {
+      const defAvgRub = Number(est.defAnchor || hub?.catalog?.defaultTicketPriceRub || 1000);
+      const tierEl = ws.querySelector("#stx_price_tier");
+      if (tierEl) tierEl.textContent = est.priceLabel;
+      const showHdr = ws.querySelector("#stx_show_cost_hdr");
+      if (showHdr) showHdr.textContent = `Затраты: ${saRub(est.showCostRub)}`;
+      const outHdr = ws.querySelector("#stx_home_out_hdr");
+      if (outHdr) outHdr.textContent = `Бюджет акций: ${saRub(est.homeOutCost)}`;
+
+      ws.querySelectorAll("[data-price-preset]").forEach((b) => {
+        const val = Number((b as HTMLElement).dataset.pricePreset || 0);
+        b.classList.toggle("on", Number(est.price) === val);
+      });
+
+      const alertsEl = ws.querySelector("#stx_price_alerts");
+      if (alertsEl) {
+        alertsEl.innerHTML = `
+          ${est.isGuaranteedDumpingLoss ? `
+            <div class="stx-note warn">
+              <b>Плановый минус:</b> даже при аншлаге максимальная выручка с разовых билетов (${saRub(est.maxPossibleGateAtSelloutRub)}) ниже обязательных расходов на матч и шоу (${saRub(est.homeOutlayRub)}).
+            </div>
+          ` : ""}
+          ${est.ratio >= 4.0 ? `
+            <div class="stx-note caution">
+              <b>Заградительная цена (в ${est.ratio.toFixed(1)}× выше рынка ${saRub(defAvgRub)}):</b> разовые билеты купят единицы${est.seasonPassHolders > 0 ? `, на трибуны придут в основном владельцы абонементов (${saNum(est.seasonPassHolders)} чел.)` : ""}.
+            </div>
+          ` : ""}
+        `;
+      }
+
+      const motNoteEl = ws.querySelector("#stx_mot_status_txt");
+      if (motNoteEl) {
+        motNoteEl.innerHTML = est.motReady
+          ? `<span style="color:#166534;font-weight:700">Программа готова</span>`
+          : `<span style="color:#991b1b;font-weight:700">Требуются активности (ещё ${est.motNeedActs})</span>`;
+      }
+
+      const bowlHost = ws.querySelector("#stx_bowl_host");
+      if (bowlHost) {
+        bowlHost.innerHTML = renderStadiumBowlSvg({
+          capacity: est.capacity,
+          homeQuotaSeats: est.homeQuotaSeats,
+          awayQuotaSeats: est.awayQuotaSeats,
+          seasonPassHolders: est.seasonPassHolders,
+          awayBoughtSeats: est.awayBoughtSeats,
+          isAwayRole: false,
+        });
+      }
+
+      const ledgerRows = ws.querySelector("#stx_ledger_rows");
+      if (ledgerRows) {
+        ledgerRows.innerHTML = `
+          <div class="stx-row"><span>Домашние трибуны (${100 - est.effAwayPct}%)</span><b class="stx-num">${saNum(est.homeQuotaSeats)} мест</b></div>
+          <div class="stx-row"><span>Гостевая квота (${est.effAwayPct}%)</span><b class="stx-num">${saNum(est.awayQuotaSeats)} мест</b></div>
+          ${est.seasonPassHolders > 0 ? `<div class="stx-row"><span>Абонементы (билет 0 ₽)</span><b class="stx-num" style="color:#15803d">${est.seasonPassAttendees > 0 ? `~${saNum(est.seasonPassAttendees)} из ` : ""}${saNum(est.seasonPassHolders)} чел.</b></div>` : ""}
+          <div class="stx-row"><span>Цена разового билета</span><b class="stx-num">${saRub(est.price)} <span class="muted small">(≈ ${priceEurText} €)</span></b></div>
+          <div class="stx-row"><span>Базовая организация арены</span><b class="stx-num" style="color:#b91c1c">−${saRub(est.homeBaseOrgCostRub)}</b></div>
+          <div class="stx-row"><span>Шоу-программа (${est.actCount})</span><b class="stx-num" style="${est.showCostRub > 0 ? "color:#b91c1c" : ""}">${est.showCostRub > 0 ? `−${saRub(est.showCostRub)}` : "0 ₽"}</b></div>
+          <div class="stx-row"><span>Работа с аудиторией (${(draft.homeOutreach || []).length})</span><b class="stx-num" style="${est.homeOutCost > 0 ? "color:#b91c1c" : ""}">${est.homeOutCost > 0 ? `−${saRub(est.homeOutCost)}` : "0 ₽"}</b></div>
+          <div class="stx-row total">
+            <b>Обязательные расходы</b>
+            <b class="stx-num" style="color:#b91c1c">−${saRub(est.homeOutlayRub)} <span class="muted small">(${saEur(-est.homeOutlayEur)})</span></b>
+          </div>
+        `;
+      }
+    } else {
+      const hostPrice = Number(selectedFx.plan?.homeTicketPriceRub || est.price);
+      const discountRub = est.awayBoughtSeats > 0 ? Math.max(0, hostPrice - est.resalePrice) : 0;
+
+      const awayOutHdr = ws.querySelector("#stx_away_out_hdr");
+      if (awayOutHdr) awayOutHdr.textContent = `Затраты: ${saRub(est.awayOutCost)}`;
+      const resaleLbl = ws.querySelector("#stx_away_resale_lbl");
+      if (resaleLbl) {
+        resaleLbl.textContent = `${saRub(draft.awayResalePriceRub)}${discountRub > 0 ? ` (скидка ${saRub(discountRub)})` : " (по номиналу)"}`;
+      }
+
+      ws.querySelectorAll("[data-resale-rub]").forEach((b) => {
+        const val = Number((b as HTMLElement).dataset.resaleRub || 0);
+        b.classList.toggle("on", Number(draft.awayResalePriceRub) === val);
+      });
+
+      const bowlHost = ws.querySelector("#stx_bowl_host");
+      if (bowlHost) {
+        bowlHost.innerHTML = renderStadiumBowlSvg({
+          capacity: est.capacity,
+          homeQuotaSeats: est.homeQuotaSeats,
+          awayQuotaSeats: est.awayQuotaSeats,
+          seasonPassHolders: 0,
+          awayBoughtSeats: est.awayBoughtSeats,
+          isAwayRole: true,
+        });
+      }
+
+      const ledgerRows = ws.querySelector("#stx_ledger_rows");
+      if (ledgerRows) {
+        ledgerRows.innerHTML = `
+          <div class="stx-row"><span>Гостевая квота (${est.effAwayPct}%)</span><b class="stx-num">${saNum(est.awayQuotaSeats)} мест</b></div>
+          <div class="stx-row"><span>Цена билета хозяев</span><b class="stx-num">${saRub(hostPrice)}</b></div>
+          <div class="stx-row"><span>Выкуп клубом (${est.effBuyoutPct}%)</span><b class="stx-num">${saNum(est.awayBoughtSeats)} бил. (${saRub(est.awayBuyoutGrossRub)})</b></div>
+          <div class="stx-row"><span>Цена своим болельщикам</span><b class="stx-num" style="color:#15803d">${est.awayBoughtSeats > 0 ? `${saRub(est.resalePrice)}${discountRub > 0 ? ` (−${saRub(discountRub)})` : ""}` : "по номиналу"}</b></div>
+          <div class="stx-row"><span>Выездные акции (${(draft.awayOutreach || []).length})</span><b class="stx-num" style="${est.awayOutCost > 0 ? "color:#b91c1c" : ""}">${est.awayOutCost > 0 ? `−${saRub(est.awayOutCost)}` : "0 ₽"}</b></div>
+          <div class="stx-row total">
+            <b>Макс. вложения до возврата</b>
+            <b class="stx-num" style="color:${est.awayMaxOutlayRub > 0 ? "#b91c1c" : "var(--deep)"}">${est.awayMaxOutlayRub > 0 ? `−${saRub(est.awayMaxOutlayRub)}` : "0 ₽"} <span class="muted small">(${saEur(-est.awayMaxOutlayEur)})</span></b>
+          </div>
+        `;
+      }
+    }
+  };
+
+  const paintMatchdayView = (ws: HTMLElement) => {
+    if (!upcoming.length) {
+      ws.innerHTML = `<div class="panel"><div class="empty">Ближайших официальных матчей пока нет.</div></div>`;
+      return;
+    }
+
+    const fxStripHtml = `
+      <div class="stx-fx-rail">
+        ${upcoming.map((u) => {
+          const awayPct = u.forecast?.quotaRule?.effectiveAwayQuotaPct || 10;
+          return `
+            <button type="button" class="stx-fx-card ${u.fixtureId === SELECTED_CLUB_FID ? "on" : ""}" data-select-fx="${saEsc(u.fixtureId)}">
+              <div class="stx-fx-top">
+                <span style="color:${u.role === "home" ? "#166534" : "#1d4ed8"}">${u.role === "home" ? "ДОМА" : "ВЫЕЗД"} · ${saEsc(u.label)}</span>
+                ${u.isMatchOfTheTour ? `<span style="color:#b45309">Матч тура</span>` : u.locked ? `<span class="muted">Закрыто</span>` : ""}
+              </div>
+              <div class="stx-fx-match">
+                ${u.oppLogo ? `<img src="${saEsc(u.oppLogo)}" alt="" loading="lazy">` : ""}
+                <span>${u.role === "home" ? `против ${saEsc(u.oppName)}` : `в гостях у ${saEsc(u.oppName)}`}</span>
+              </div>
+              <div class="stx-fx-meta">
+                ${fmtD ? fmtD(u.realDate) : saEsc(u.realDate)} · ${saRub(u.plan.homeTicketPriceRub)} · квота ${awayPct}%
+              </div>
+            </button>
+          `;
+        }).join("")}
+      </div>
+    `;
+
+    if (!selectedFx || !draft) {
+      ws.innerHTML = fxStripHtml;
+      return;
+    }
 
     const est = computeClientKnownParams(hub, selectedFx, draft);
     const comp = String(selectedFx.comp || "rpl").toLowerCase();
     const lockDisabled = selectedFx.locked ? "disabled" : "";
     const qr = selectedFx.forecast?.quotaRule || {};
 
+    let editorHtml = "";
     if (selectedFx.role === "home") {
       const defAvgRub = Number(est.defAnchor || hub?.catalog?.defaultTicketPriceRub || (comp === "rpl" ? 1400 : comp === "cup" ? 800 : 500));
       const priceEurText = (est.price / est.rubPerEur).toFixed(est.price < 500 ? 2 : 1).replace(/\.0$/, "");
@@ -1232,87 +1679,69 @@ async function renderClubStadiumTab(
         { lbl: "50 000 ₽", val: 50000 },
       ];
 
-      editorHost.innerHTML = `
+      editorHtml = `
         ${selectedFx.isMatchOfTheTour ? `
-          <div class="sa-mot-alert" style="margin-bottom:12px">
-            <div style="min-width:0">
-              <div style="font-weight:800;font-size:13.5px;color:#92400e">
-                ⭐ МАТЧ ТУРА: ${saEsc(selectedFx.matchOfTheTourReason || "Центральная игра тура")}
-                ${est.motReady
-                  ? `<span style="color:#166534;margin-left:8px">· Шоу-программа готова</span>`
-                  : `<span style="color:#991b1b;margin-left:8px">· Требуются обязательные активности (ещё ${est.motNeedActs})</span>`}
+          <div class="stx-mot-bar" style="margin-bottom:12px">
+            <div style="min-width:0;flex:1">
+              <div style="font-weight:700;font-size:13.5px;color:#92400e">
+                Матч тура: ${saEsc(selectedFx.matchOfTheTourReason || "Центральная игра тура")}
+                · <span id="stx_mot_status_txt"></span>
               </div>
-              <div class="small" style="color:#78350f;margin-top:3px">
-                В Матче тура больше внимания ТВ и трибун — по регламенту обязательны предматчевые активности (звезда, огни, плакаты). Если не настроить до старта, лига запустит базовый шоу-пакет.
+              <div class="small" style="color:#78350f;margin-top:2px">
+                По регламенту обязательны предматчевые активности на арене. Если не выбрать до старта, лига запустит базовый шоу-пакет.
               </div>
             </div>
-            ${!selectedFx.locked ? `<button type="button" class="btn sm" id="sa_btn_mot_pack" style="background:#0d2f21;color:#f0c419;white-space:nowrap">⚡ Включить пакет «Матч тура»</button>` : ""}
+            ${!selectedFx.locked ? `<button type="button" class="btn sm" id="sa_btn_mot_pack" style="background:var(--deep);color:var(--yellow);white-space:nowrap;flex-shrink:0">Включить пакет «Матч тура»</button>` : ""}
           </div>
         ` : ""}
 
-        <div class="sa-grid-2">
-          <div style="display:flex;flex-direction:column;gap:12px">
-            <div class="sa-section">
-              <div class="sa-sec-hdr">
-                <span>🎟️ Цена билета на матч (задаёт клуб в ₽ или €) и квота гостей</span>
-                <span class="small muted">${saEsc(est.priceLabel)}</span>
+        <div class="stx-layout">
+          <div class="stx-panel">
+            <div class="stx-block">
+              <div class="stx-block-hdr">
+                <h3 class="stx-block-title">Билеты и гостевая квота</h3>
+                <span class="stx-block-meta" id="stx_price_tier">${saEsc(est.priceLabel)}</span>
               </div>
-              <div style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;margin-bottom:8px">
-                <div style="flex:1;min-width:190px">
-                  <label class="small muted" style="display:block;margin-bottom:4px">Быстрый ползунок (1 – 15 000 ₽):</label>
-                  <input id="sa_home_price_range" type="range" min="1" max="15000" step="10" value="${Math.min(15000, Math.max(1, draft.homeTicketPriceRub))}" ${lockDisabled} style="width:100%;accent-color:#0d2f21">
+              <div style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;margin-bottom:10px">
+                <div style="flex:1;min-width:185px">
+                  <label class="small muted" style="margin:0 0 4px">Быстрый ползунок (1 – 15 000 ₽)</label>
+                  <input id="sa_home_price_range" type="range" min="1" max="15000" step="10" value="${Math.min(15000, Math.max(1, draft.homeTicketPriceRub))}" ${lockDisabled} style="padding:0;border:0;accent-color:var(--deep)">
                 </div>
-                <div style="width:125px">
-                  <label class="small muted" style="display:block;margin-bottom:3px">Цена в ₽</label>
-                  <input id="sa_home_price" type="number" min="1" max="100000" step="1" value="${draft.homeTicketPriceRub}" ${lockDisabled} style="width:100%;font-weight:800" class="sa-num">
+                <div style="width:124px">
+                  <label class="small muted" style="margin:0 0 4px">Цена (₽)</label>
+                  <input id="sa_home_price" type="number" min="1" max="100000" step="1" value="${draft.homeTicketPriceRub}" ${lockDisabled} class="stx-num" style="font-weight:700">
                 </div>
-                <div style="width:110px">
-                  <label class="small muted" style="display:block;margin-bottom:3px">В € (курс ${est.rubPerEur})</label>
-                  <input id="sa_home_price_eur" type="number" min="0.01" max="952" step="0.5" value="${priceEurText}" ${lockDisabled} style="width:100%;font-weight:700" class="sa-num">
+                <div style="width:108px">
+                  <label class="small muted" style="margin:0 0 4px">В € (${est.rubPerEur})</label>
+                  <input id="sa_home_price_eur" type="number" min="0.01" max="952" step="0.5" value="${priceEurText}" ${lockDisabled} class="stx-num" style="font-weight:700">
                 </div>
               </div>
-              <div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:8px">
-                ${presetPrices.map((p) => `<button type="button" class="sa-preset-btn ${Number(est.price) === p.val ? "on" : ""}" data-price-preset="${p.val}" ${lockDisabled}>${saEsc(p.lbl)}</button>`).join("")}
+              <div class="stx-presets" style="margin-bottom:8px">
+                ${presetPrices.map((p) => `<button type="button" class="stx-preset ${Number(est.price) === p.val ? "on" : ""}" data-price-preset="${p.val}" ${lockDisabled}>${saEsc(p.lbl)}</button>`).join("")}
               </div>
-              <div class="small muted" style="margin-bottom:6px">
-                Среднерыночный ориентир для турнира — <b>${saRub(defAvgRub)}</b> (≈ ${saEur(Math.round(defAvgRub / est.rubPerEur))}). Вы можете поставить любую цену от 1 ₽ до 100 000 ₽.
+              <div class="small muted">
+                Рыночный ориентир турнира: <b class="stx-num">${saRub(defAvgRub)}</b> · ${saEsc(qr.ruleLabel || (comp === "rpl" ? "РПЛ: квота гостей 7%" : "Кубок / ФНЛ: квота гостей 10%"))}
               </div>
-
-              ${est.isGuaranteedDumpingLoss ? `
-                <div class="sa-rule-box" style="background:#fef2f2;border-color:#fca5a5;color:#991b1b;margin-top:6px">
-                  <b>Внимание — плановый минус!</b> Даже при полном стадионе максимальная выручка с разовых билетов (${saRub(est.maxPossibleGateAtSelloutRub)}) меньше расходов на базовую организацию матча и шоу (${saRub(est.homeOutlayRub)}). Клуб гарантированно уйдёт в минус.
-                </div>
-              ` : ""}
-
-              ${est.ratio >= 4.0 ? `
-                <div class="sa-rule-box" style="background:#fffbeb;border-color:#fcd34d;color:#92400e;margin-top:6px">
-                  <b>Заградительная цена (в ${est.ratio.toFixed(1)}× выше рынка):</b> разовые билеты по такой цене купят буквально пару человек${est.seasonPassHolders > 0 ? `, на трибуны придут в основном владельцы заранее купленных абонементов (${saNum(est.seasonPassHolders)} чел.)` : ""}.
-                </div>
-              ` : ""}
-
-              <div class="sa-rule-box" style="background:#f0fdf4;border-color:#86efac;color:#14532d;margin-top:8px">
-                <b>${saEsc(qr.ruleLabel || (comp === "rpl" ? "РПЛ: квота гостей всегда 7%" : "Кубок / ФНЛ: квота гостей всегда 10%"))}</b><br>
-                Домашним болельщикам: <b>${100 - est.effAwayPct}%</b> (${saNum(est.homeQuotaSeats)} мест) · Гостям: <b>${est.effAwayPct}%</b> (${saNum(est.awayQuotaSeats)} мест).
-              </div>
+              <div id="stx_price_alerts"></div>
             </div>
 
-            <div class="sa-section">
-              <div class="sa-sec-hdr">
-                <span>🎭 Предматчевое шоу и активности на стадионе</span>
-                <span class="small muted sa-num">Затраты: <b>${saRub(est.showCostRub)}</b></span>
+            <div class="stx-block">
+              <div class="stx-block-hdr">
+                <h3 class="stx-block-title">Предматчевая программа на арене</h3>
+                <span class="stx-block-meta" id="stx_show_cost_hdr">Затраты: ${saRub(est.showCostRub)}</span>
               </div>
-              <div class="sa-opt-grid">
+              <div class="stx-opt-grid">
                 ${(hub.catalog?.shows || []).map((it: any) => {
                   const on = draft.showActivities.includes(it.id);
                   return `
-                    <label class="sa-chk-card ${on ? "on" : ""}">
+                    <label class="stx-opt ${on ? "on" : ""}">
                       <input type="checkbox" data-show-chk="${saEsc(it.id)}" ${on ? "checked" : ""} ${lockDisabled}>
                       <div style="min-width:0;flex:1">
-                        <div style="font-weight:700;font-size:13px">${it.icon} ${saEsc(it.shortTitle)}</div>
-                        <div class="small muted" style="line-height:1.35;margin-top:2px">${saEsc(it.description)}</div>
-                        <div class="small sa-num" style="margin-top:4px;font-weight:700;color:#0d2f21">
-                          Стоимость: ${saRub(it.costRub)}
+                        <div class="stx-opt-head">
+                          <span class="stx-opt-title">${saEsc(it.shortTitle)}</span>
+                          <span class="stx-opt-cost">${saRub(it.costRub)}</span>
                         </div>
+                        <div class="stx-opt-desc">${saEsc(it.description)}</div>
                       </div>
                     </label>
                   `;
@@ -1320,169 +1749,273 @@ async function renderClubStadiumTab(
               </div>
 
               ${draft.showActivities.includes("star_concert") ? `
-                <div style="margin-top:10px;padding:9px 11px;border-radius:8px;background:#fefce8;border:1px solid #fde047">
-                  <label class="small" style="font-weight:700;display:block;margin-bottom:4px">🎤 Кто выступает перед матчем (артист / шоу):</label>
-                  <input id="sa_star_artist" value="${saEsc(draft.starArtistName)}" placeholder="Например: Баста, Симфонический оркестр, Сектор Газа трибьют…" maxlength="90" ${lockDisabled} style="width:100%">
-                  <div class="row" style="gap:5px;flex-wrap:wrap;margin-top:6px">
-                    ${(hub.catalog?.presetArtists || []).map((a: string) => `<button type="button" class="sa-preset-btn" data-artist-pick="${saEsc(a)}" ${lockDisabled}>${saEsc(a)}</button>`).join("")}
+                <div class="stx-note" style="margin-top:12px">
+                  <label class="small" style="margin:0 0 5px">Хедлайнер перед матчем</label>
+                  <input id="sa_star_artist" value="${saEsc(draft.starArtistName)}" placeholder="Например: Баста, Симфонический оркестр…" maxlength="90" ${lockDisabled}>
+                  <div class="stx-presets" style="margin-top:7px">
+                    ${(hub.catalog?.presetArtists || []).map((a: string) => `<button type="button" class="stx-preset" data-artist-pick="${saEsc(a)}" ${lockDisabled}>${saEsc(a)}</button>`).join("")}
                   </div>
                 </div>
               ` : ""}
 
               ${draft.showActivities.includes("banners_tifo") ? `
-                <div style="margin-top:8px">
-                  <label class="small" style="font-weight:700;display:block;margin-bottom:3px">🚩 Надпись на главном баннере / плакате трибун:</label>
-                  <input id="sa_banner_text" value="${saEsc(draft.bannerText)}" placeholder="Например: «Город с тобой! Вперёд к победе!»" maxlength="110" ${lockDisabled} style="width:100%">
+                <div style="margin-top:10px">
+                  <label class="small" style="margin:0 0 4px">Текст на главном баннере трибун</label>
+                  <input id="sa_banner_text" value="${saEsc(draft.bannerText)}" placeholder="Например: «Город с тобой! Вперёд к победе!»" maxlength="110" ${lockDisabled}>
                 </div>
               ` : ""}
             </div>
 
-            <div class="sa-section">
-              <div class="sa-sec-hdr">
-                <span>📣 Пригласить зрителей на стадион (влияет только на явку и сборы)</span>
-                <span class="small muted sa-num">Бюджет акций: <b>${saRub(est.homeOutCost)}</b></span>
+            <div class="stx-block">
+              <div class="stx-block-hdr">
+                <h3 class="stx-block-title">Работа с аудиторией на матч</h3>
+                <span class="stx-block-meta" id="stx_home_out_hdr">Бюджет акций: ${saRub(est.homeOutCost)}</span>
               </div>
-              <div class="sa-opt-grid">
+              <div class="stx-opt-grid">
                 ${(hub.catalog?.outreach || []).map((it: any) => {
                   const on = draft.homeOutreach.includes(it.id);
                   return `
-                    <label class="sa-chk-card ${on ? "on" : ""}">
+                    <label class="stx-opt ${on ? "on" : ""}">
                       <input type="checkbox" data-home-out="${saEsc(it.id)}" ${on ? "checked" : ""} ${lockDisabled}>
                       <div style="min-width:0;flex:1">
-                        <div style="font-weight:700;font-size:13px">${it.icon} ${saEsc(it.shortTitle)}</div>
-                        <div class="small muted" style="line-height:1.35;margin-top:2px">${saEsc(it.description)}</div>
-                        <div class="small sa-num" style="margin-top:4px;font-weight:700;color:#15803d">
-                          ${it.costRub > 0 ? `Бюджет: ${saRub(it.costRub)}` : "Бесплатно"}
+                        <div class="stx-opt-head">
+                          <span class="stx-opt-title">${saEsc(it.shortTitle)}</span>
+                          <span class="stx-opt-cost" style="color:${it.costRub > 0 ? "var(--deep)" : "#15803d"}">${it.costRub > 0 ? saRub(it.costRub) : "Бесплатно"}</span>
                         </div>
+                        <div class="stx-opt-desc">${saEsc(it.description)}</div>
                       </div>
                     </label>
                   `;
                 }).join("")}
               </div>
-              <div style="margin-top:9px">
-                <label class="small" style="font-weight:700;display:block;margin-bottom:3px">Свой призыв к болельщикам (прозвучит в афише и эфире матча):</label>
-                <input id="sa_home_appeal" value="${saEsc(draft.homeAppealText)}" placeholder="Например: «Все на стадион! Нам нужна ваша громкая поддержка с первой минуты!»" maxlength="160" ${lockDisabled} style="width:100%">
+              <div style="margin-top:10px">
+                <label class="small" style="margin:0 0 4px">Призыв клуба к болельщикам (афиша и трансляция)</label>
+                <input id="sa_home_appeal" value="${saEsc(draft.homeAppealText)}" placeholder="Например: «Все на стадион! Поддержите команду с первой минуты!»" maxlength="160" ${lockDisabled}>
               </div>
             </div>
           </div>
 
-          <div class="sa-summary-box">
-            <div class="sa-sec-hdr" style="margin-bottom:6px">
-              <span>📋 Параметры и расходы матча</span>
-              <span class="small muted sa-num">${saNum(est.capacity)} мест</span>
+          <div class="stx-ledger">
+            <div class="stx-block-hdr" style="margin-bottom:6px">
+              <h3 class="stx-block-title">Смета и сектора арены</h3>
+              <span class="stx-block-meta">${saNum(est.capacity)} мест</span>
             </div>
-            <div style="font-size:12.5px;color:#334155;margin-bottom:8px">
-              🏟 <b>${saEsc(selectedFx.stadiumName)}</b> · ${saEsc(selectedFx.homeName)} — ${saEsc(selectedFx.awayName)}
+            <div class="small muted" style="margin-bottom:10px">
+              ${saEsc(selectedFx.stadiumName)} · ${saEsc(selectedFx.homeName)} — ${saEsc(selectedFx.awayName)}
             </div>
-            <div class="sa-stat-row"><span>Домашние трибуны (${100 - est.effAwayPct}%)</span><b class="sa-num">${saNum(est.homeQuotaSeats)} мест</b></div>
-            <div class="sa-stat-row"><span>Гостевая квота (${est.effAwayPct}%)</span><b class="sa-num">${saNum(est.awayQuotaSeats)} мест</b></div>
-            ${est.seasonPassHolders > 0 ? `<div class="sa-stat-row"><span>Абонементы на этом матче</span><b class="sa-num" style="color:#15803d">${est.seasonPassAttendees > 0 ? `~${saNum(est.seasonPassAttendees)} из ` : ""}${saNum(est.seasonPassHolders)} чел. (88–95%, билет 0 ₽)</b></div>` : ""}
-            <div class="sa-stat-row"><span>Цена разового билета</span><b class="sa-num">${saRub(est.price)} <span class="muted small">(≈ ${priceEurText} €)</span></b></div>
-            <div class="sa-stat-row"><span>Базовая организация матча (охрана, арена, коммуналка)</span><b class="sa-num" style="color:#b91c1c">−${saRub(est.homeBaseOrgCostRub)}</b></div>
-            <div class="sa-stat-row"><span>Предматчевое шоу (${est.actCount})</span><b class="sa-num" style="${est.showCostRub > 0 ? "color:#b91c1c" : ""}">${est.showCostRub > 0 ? `−${saRub(est.showCostRub)}` : "0 ₽"}</b></div>
-            <div class="sa-stat-row"><span>Акции привлечения (${(draft.homeOutreach || []).length})</span><b class="sa-num" style="${est.homeOutCost > 0 ? "color:#b91c1c" : ""}">${est.homeOutCost > 0 ? `−${saRub(est.homeOutCost)}` : "0 ₽"}</b></div>
-            <div class="sa-stat-row" style="border-top:2px solid #cbd5e1;margin-top:4px;padding-top:8px">
-              <b>Обязательные расходы матча</b>
-              <b class="sa-num" style="color:#b91c1c;font-size:14.5px">−${saRub(est.homeOutlayRub)} <span class="muted small">(${saEur(-est.homeOutlayEur)})</span></b>
-            </div>
-            <div class="sa-rule-box" style="margin-top:10px;background:#f8fafc;border-color:#cbd5e1;color:#334155">
-              Посещаемость и чистый баланс определит симуляция матча (сборы от разовых билетов минус базовая организация и шоу). На <b>Народный рейтинг</b> влияет только работа вне поля.
-            </div>
+            <div class="stx-bowl-box" id="stx_bowl_host"></div>
+            <div id="stx_ledger_rows"></div>
             ${draft.awayBuyoutPct > 0 ? `
-              <div class="sa-rule-box" style="margin-top:10px;background:#eff6ff;border-color:#93c5fd;color:#1e3a8a">
-                🚌 Клуб-гость выкупает <b>${draft.awayBuyoutPct}%</b> сектора (${saNum(est.awayBoughtSeats)} бил.) и продаёт своим фанатам по <b>${saRub(draft.awayResalePriceRub)}</b>.
+              <div class="stx-note good" style="margin-top:10px">
+                Гости выкупают <b>${draft.awayBuyoutPct}%</b> своей квоты (${saNum(est.awayBoughtSeats)} бил.) с перепродажей по <b>${saRub(draft.awayResalePriceRub)}</b>.
               </div>
             ` : ""}
+            <div class="small muted" style="margin-top:10px;line-height:1.4">
+              Итоговую явку и чистый сбор определит симуляция матча. На Народный рейтинг влияют только будние акции в обществе.
+            </div>
             <div style="margin-top:12px">
               ${selectedFx.locked
-                ? `<div class="tag" style="width:100%;justify-content:center;background:#fee2e2;color:#991b1b">🔒 ${saEsc(selectedFx.lockReason || "Правки закрыты")}</div>`
-                : `<button type="button" class="btn" id="sa_save_home" style="width:100%;padding:10px 14px;font-weight:700">💾 Сохранить цену билета и программу</button>`}
+                ? `<div class="stx-note warn" style="margin-top:0;text-align:center;font-weight:700">${saEsc(selectedFx.lockReason || "Правки закрыты")}</div>`
+                : `<button type="button" class="btn" id="sa_save_home" style="width:100%;padding:10px 14px">Сохранить план матча</button>`}
             </div>
           </div>
         </div>
       `;
+    } else {
+      const hostPrice = Number(selectedFx.plan?.homeTicketPriceRub || est.price);
+      const buyoutPcts = [0, 25, 50, 75, 100];
 
-      const priceInp = editorHost.querySelector("#sa_home_price") as HTMLInputElement | null;
-      const priceEurInp = editorHost.querySelector("#sa_home_price_eur") as HTMLInputElement | null;
-      const priceRange = editorHost.querySelector("#sa_home_price_range") as HTMLInputElement | null;
-      if (priceInp) {
-        priceInp.onchange = () => {
-          draft.homeTicketPriceRub = Math.max(1, Math.min(100_000, Math.round(Number(priceInp.value || defAvgRub))));
-          paintEditor();
-        };
-      }
-      if (priceEurInp) {
-        priceEurInp.onchange = () => {
-          const eurVal = Math.max(0.01, Math.min(952, Number(priceEurInp.value || 1)));
-          draft.homeTicketPriceRub = Math.max(1, Math.min(100_000, Math.round(eurVal * est.rubPerEur)));
-          paintEditor();
-        };
-      }
-      if (priceRange) {
-        priceRange.onchange = () => {
-          draft.homeTicketPriceRub = Math.max(1, Math.min(100_000, Math.round(Number(priceRange.value || defAvgRub))));
-          paintEditor();
-        };
-        priceRange.oninput = () => {
-          if (priceInp) priceInp.value = priceRange.value;
-          if (priceEurInp) {
-            const v = Number(priceRange.value || 0);
-            priceEurInp.value = (v / est.rubPerEur).toFixed(v < 500 ? 2 : 1).replace(/\.0$/, "");
-          }
-        };
-      }
-      editorHost.querySelectorAll("[data-price-preset]").forEach((btn) => {
+      editorHtml = `
+        <div class="stx-layout">
+          <div class="stx-panel">
+            <div class="stx-block">
+              <div class="stx-block-hdr">
+                <h3 class="stx-block-title">Гостевая квота и выкуп билетов</h3>
+                <span class="stx-block-meta">Номинал хозяев: ${saRub(hostPrice)}</span>
+              </div>
+              <div class="stx-note" style="margin-top:0;margin-bottom:12px">
+                <b>${saEsc(qr.ruleLabel || "Гостевая квота")}:</b> ${saEsc(qr.ruleExplanation || "")} Вместимость сектора — <b class="stx-num">${saNum(est.awayQuotaSeats)}</b> мест (${est.effAwayPct}%).
+              </div>
+              <div class="small" style="font-weight:700;margin-bottom:6px">Доля выкупа гостевого сектора клубом</div>
+              <div class="stx-presets" style="margin-bottom:12px">
+                ${buyoutPcts.map((pct) => `<button type="button" class="stx-preset ${Number(est.effBuyoutPct) === pct ? "on" : ""}" data-buyout-pct="${pct}" ${lockDisabled}>${pct}% квоты</button>`).join("")}
+              </div>
+
+              ${est.awayBoughtSeats > 0 ? `
+                <div class="stx-note good" style="margin-top:0">
+                  <div class="row sp" style="margin-bottom:6px">
+                    <span style="font-weight:700">Цена перепродажи своим фанатам</span>
+                    <b class="stx-num" id="stx_away_resale_lbl"></b>
+                  </div>
+                  <input id="sa_away_resale" type="range" min="0" max="${hostPrice}" step="${hostPrice <= 200 ? 1 : 50}" value="${Math.min(hostPrice, Number(draft.awayResalePriceRub || 0))}" ${lockDisabled} style="padding:0;border:0;accent-color:var(--deep)">
+                  <div class="stx-presets" style="margin-top:8px">
+                    <button type="button" class="stx-preset ${draft.awayResalePriceRub === 0 ? "on" : ""}" data-resale-rub="0" ${lockDisabled}>0 ₽ (бесплатный выезд)</button>
+                    <button type="button" class="stx-preset ${draft.awayResalePriceRub === Math.round(hostPrice * 0.5) ? "on" : ""}" data-resale-rub="${Math.round(hostPrice * 0.5)}" ${lockDisabled}>Полцены (${saRub(Math.round(hostPrice * 0.5))})</button>
+                    <button type="button" class="stx-preset ${draft.awayResalePriceRub === hostPrice ? "on" : ""}" data-resale-rub="${hostPrice}" ${lockDisabled}>По номиналу (${saRub(hostPrice)})</button>
+                  </div>
+                </div>
+              ` : `<div class="small muted">Выберите долю выкупа выше, чтобы субсидировать билеты для своих выездных болельщиков.</div>`}
+            </div>
+
+            <div class="stx-block">
+              <div class="stx-block-hdr">
+                <h3 class="stx-block-title">Организация выезда болельщиков</h3>
+                <span class="stx-block-meta" id="stx_away_out_hdr">Затраты: ${saRub(est.awayOutCost)}</span>
+              </div>
+              <div class="stx-opt-grid">
+                ${(hub.catalog?.outreach || []).map((it: any) => {
+                  const on = draft.awayOutreach.includes(it.id);
+                  return `
+                    <label class="stx-opt ${on ? "on" : ""}">
+                      <input type="checkbox" data-away-out="${saEsc(it.id)}" ${on ? "checked" : ""} ${lockDisabled}>
+                      <div style="min-width:0;flex:1">
+                        <div class="stx-opt-head">
+                          <span class="stx-opt-title">${saEsc(it.shortTitle)}</span>
+                          <span class="stx-opt-cost" style="color:${it.costRub > 0 ? "var(--deep)" : "#15803d"}">${it.costRub > 0 ? saRub(it.costRub) : "Бесплатно"}</span>
+                        </div>
+                        <div class="stx-opt-desc">${saEsc(it.description)}</div>
+                      </div>
+                    </label>
+                  `;
+                }).join("")}
+              </div>
+              <div style="margin-top:10px">
+                <label class="small" style="margin:0 0 4px">Призыв к выездному сектору</label>
+                <input id="sa_away_appeal" value="${saEsc(draft.awayAppealText)}" placeholder="Например: «Едем в гости! Клуб оплачивает половину билета!»" maxlength="160" ${lockDisabled}>
+              </div>
+            </div>
+          </div>
+
+          <div class="stx-ledger">
+            <div class="stx-block-hdr" style="margin-bottom:6px">
+              <h3 class="stx-block-title">Смета выездного сектора</h3>
+              <span class="stx-block-meta">${saNum(est.capacity)} мест</span>
+            </div>
+            <div class="small muted" style="margin-bottom:10px">
+              ${saEsc(selectedFx.stadiumName)} · ${saEsc(selectedFx.homeName)} — ${saEsc(selectedFx.awayName)}
+            </div>
+            <div class="stx-bowl-box" id="stx_bowl_host"></div>
+            <div id="stx_ledger_rows"></div>
+            <div class="small muted" style="margin-top:10px;line-height:1.4">
+              Итоговое число выездных фанатов определит симуляция матча; выручка от перепродажи вернётся в казну.
+            </div>
+            <div style="margin-top:12px">
+              ${selectedFx.locked
+                ? `<div class="stx-note warn" style="margin-top:0;text-align:center;font-weight:700">${saEsc(selectedFx.lockReason || "Правки закрыты")}</div>`
+                : `<button type="button" class="btn" id="sa_save_away" style="width:100%;padding:10px 14px">Подтвердить выездную квоту</button>`}
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    ws.innerHTML = fxStripHtml + editorHtml;
+    syncMatchdayDerived();
+
+    ws.querySelectorAll("[data-select-fx]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        SELECTED_CLUB_FID = (btn as HTMLElement).dataset.selectFx || "";
+        renderClubStadiumTab(container, clubData, onRefresh, SELECTED_CLUB_FID);
+      });
+    });
+
+    if (selectedFx.role === "home") {
+      const defAvgRub = Number(est.defAnchor || hub?.catalog?.defaultTicketPriceRub || 1000);
+      const priceInp = ws.querySelector("#sa_home_price") as HTMLInputElement | null;
+      const priceEurInp = ws.querySelector("#sa_home_price_eur") as HTMLInputElement | null;
+      const priceRange = ws.querySelector("#sa_home_price_range") as HTMLInputElement | null;
+
+      const setHomePrice = (rubVal: number, src: "rub" | "eur" | "range" | "preset") => {
+        const clamped = Math.max(1, Math.min(100_000, Math.round(rubVal || defAvgRub)));
+        draft.homeTicketPriceRub = clamped;
+        if (priceInp && src !== "rub") priceInp.value = String(clamped);
+        if (priceRange && src !== "range") priceRange.value = String(Math.min(15000, Math.max(1, clamped)));
+        if (priceEurInp && src !== "eur") {
+          priceEurInp.value = (clamped / est.rubPerEur).toFixed(clamped < 500 ? 2 : 1).replace(/\.0$/, "");
+        }
+        syncMatchdayDerived();
+      };
+
+      priceInp?.addEventListener("input", () => {
+        const v = Number(priceInp.value);
+        if (Number.isFinite(v) && v >= 1) setHomePrice(v, "rub");
+      });
+      priceInp?.addEventListener("change", () => setHomePrice(Number(priceInp.value || defAvgRub), "preset"));
+      priceEurInp?.addEventListener("input", () => {
+        const eur = Number(priceEurInp.value);
+        if (Number.isFinite(eur) && eur > 0) setHomePrice(eur * est.rubPerEur, "eur");
+      });
+      priceEurInp?.addEventListener("change", () => {
+        const eur = Math.max(0.01, Math.min(952, Number(priceEurInp.value || 1)));
+        setHomePrice(eur * est.rubPerEur, "preset");
+      });
+      priceRange?.addEventListener("input", () => setHomePrice(Number(priceRange.value || defAvgRub), "range"));
+      ws.querySelectorAll("[data-price-preset]").forEach((btn) => {
         btn.addEventListener("click", () => {
-          draft.homeTicketPriceRub = Math.max(1, Math.min(100_000, Number((btn as HTMLElement).dataset.pricePreset || defAvgRub)));
-          paintEditor();
+          setHomePrice(Number((btn as HTMLElement).dataset.pricePreset || defAvgRub), "preset");
         });
       });
-      editorHost.querySelector("#sa_btn_mot_pack")?.addEventListener("click", () => {
+
+      ws.querySelector("#sa_btn_mot_pack")?.addEventListener("click", () => {
         for (const id of ["banners_tifo", "lights_pyro", ...(comp === "rpl" || comp === "cup" || comp === "supercup" ? ["star_concert"] : [])]) {
           if (!draft.showActivities.includes(id)) draft.showActivities.push(id);
         }
         if (!draft.homeOutreach.includes("social_appeal")) draft.homeOutreach.push("social_appeal");
         if (!draft.starArtistName) draft.starArtistName = hub.catalog?.presetArtists?.[0] || "Хэдлайнер матча тура";
-        paintEditor();
+        paintMatchdayView(ws);
       });
-      editorHost.querySelectorAll("[data-show-chk]").forEach((el) => {
+
+      ws.querySelectorAll("[data-show-chk]").forEach((el) => {
         el.addEventListener("change", (ev: any) => {
           const id = (el as HTMLElement).dataset.showChk!;
-          if (ev.target.checked) {
+          const checked = !!ev.target.checked;
+          if (checked) {
             if (!draft.showActivities.includes(id)) draft.showActivities.push(id);
           } else {
             draft.showActivities = draft.showActivities.filter((x: string) => x !== id);
           }
-          paintEditor();
+          el.closest(".stx-opt")?.classList.toggle("on", checked);
+          if (id === "star_concert" || id === "banners_tifo") {
+            paintMatchdayView(ws);
+          } else {
+            syncMatchdayDerived();
+          }
         });
       });
-      editorHost.querySelectorAll("[data-home-out]").forEach((el) => {
+
+      ws.querySelectorAll("[data-home-out]").forEach((el) => {
         el.addEventListener("change", (ev: any) => {
           const id = (el as HTMLElement).dataset.homeOut!;
-          if (ev.target.checked) {
+          const checked = !!ev.target.checked;
+          if (checked) {
             if (!draft.homeOutreach.includes(id)) draft.homeOutreach.push(id);
           } else {
             draft.homeOutreach = draft.homeOutreach.filter((x: string) => x !== id);
           }
-          paintEditor();
+          el.closest(".stx-opt")?.classList.toggle("on", checked);
+          syncMatchdayDerived();
         });
       });
-      editorHost.querySelectorAll("[data-artist-pick]").forEach((btn) => {
+
+      ws.querySelectorAll("[data-artist-pick]").forEach((btn) => {
         btn.addEventListener("click", () => {
-          draft.starArtistName = (btn as HTMLElement).dataset.artistPick || "";
-          paintEditor();
+          const picked = (btn as HTMLElement).dataset.artistPick || "";
+          draft.starArtistName = picked;
+          const inp = ws.querySelector("#sa_star_artist") as HTMLInputElement | null;
+          if (inp) inp.value = picked;
         });
       });
-      editorHost.querySelector("#sa_star_artist")?.addEventListener("input", (ev: any) => {
+      ws.querySelector("#sa_star_artist")?.addEventListener("input", (ev: any) => {
         draft.starArtistName = ev.target.value;
       });
-      editorHost.querySelector("#sa_banner_text")?.addEventListener("input", (ev: any) => {
+      ws.querySelector("#sa_banner_text")?.addEventListener("input", (ev: any) => {
         draft.bannerText = ev.target.value;
       });
-      editorHost.querySelector("#sa_home_appeal")?.addEventListener("input", (ev: any) => {
+      ws.querySelector("#sa_home_appeal")?.addEventListener("input", (ev: any) => {
         draft.homeAppealText = ev.target.value;
       });
-      editorHost.querySelector("#sa_save_home")?.addEventListener("click", async () => {
+
+      ws.querySelector("#sa_save_home")?.addEventListener("click", async () => {
         const res = await act(
           () =>
             api("/club/stadium/plan", {
@@ -1496,7 +2029,7 @@ async function renderClubStadiumTab(
               homeOutreach: draft.homeOutreach,
               homeAppealText: draft.homeAppealText,
             }),
-          "Цена билетов, расходы и программа матча сохранены!"
+          "План матча, билеты и программа арены сохранены!"
         );
         if (res?.hub) {
           clubData.stadiumMatchday = res.hub;
@@ -1505,131 +2038,42 @@ async function renderClubStadiumTab(
         }
       });
     } else {
-      const hostPrice = Number(selectedFx.plan?.homeTicketPriceRub || est.price);
-      const buyoutPcts = [0, 25, 50, 75, 100];
-      const discountRub = est.awayBoughtSeats > 0 ? Math.max(0, hostPrice - est.resalePrice) : 0;
-
-      editorHost.innerHTML = `
-        <div class="sa-grid-2">
-          <div style="display:flex;flex-direction:column;gap:12px">
-            <div class="sa-section">
-              <div class="sa-sec-hdr">
-                <span>🚌 Гостевой сектор, квота и выкуп билетов (₽)</span>
-                <span class="small muted">Средняя цена хозяев: ${saRub(hostPrice)}</span>
-              </div>
-              <div class="sa-rule-box" style="margin-top:0;margin-bottom:10px">
-                <b>${saEsc(qr.ruleLabel || "Гостевая квота")}</b><br>
-                <span>${saEsc(qr.ruleExplanation || "")} Вместимость гостевой квоты: <b>${saNum(est.awayQuotaSeats)}</b> мест (${est.effAwayPct}%).</span>
-              </div>
-
-              <div style="margin-bottom:10px">
-                <div class="small" style="font-weight:700;margin-bottom:5px">Сколько билетов из гостевой квоты выкупит клуб для своих болельщиков:</div>
-                <div class="row" style="gap:6px;flex-wrap:wrap">
-                  ${buyoutPcts.map((pct) => {
-                    return `<button type="button" class="sa-preset-btn ${Number(est.effBuyoutPct) === pct ? "on" : ""}" data-buyout-pct="${pct}" ${lockDisabled}>${pct}% квоты</button>`;
-                  }).join("")}
-                </div>
-              </div>
-
-              ${est.awayBoughtSeats > 0 ? `
-                <div style="padding:10px 12px;border-radius:9px;background:#f0fdf4;border:1px solid #86efac">
-                  <div class="row sp" style="margin-bottom:4px">
-                    <label class="small" style="font-weight:700;color:#14532d">💸 Цена перепродажи своим болельщикам (₽):</label>
-                    <b class="sa-num" style="color:#15803d">${saRub(draft.awayResalePriceRub)} ${discountRub > 0 ? `(дешевле на ${saRub(discountRub)}!)` : "(без скидки)"}</b>
-                  </div>
-                  <input id="sa_away_resale" type="range" min="0" max="${hostPrice}" step="${hostPrice <= 200 ? 1 : 50}" value="${Math.min(hostPrice, Number(draft.awayResalePriceRub || 0))}" ${lockDisabled} style="width:100%;accent-color:#0d2f21">
-                  <div class="row" style="gap:6px;flex-wrap:wrap;margin-top:6px">
-                    <button type="button" class="sa-preset-btn ${draft.awayResalePriceRub === 0 ? "on" : ""}" data-resale-rub="0" ${lockDisabled}>0 ₽ (бесплатный выезд!)</button>
-                    <button type="button" class="sa-preset-btn ${draft.awayResalePriceRub === Math.round(hostPrice * 0.5) ? "on" : ""}" data-resale-rub="${Math.round(hostPrice * 0.5)}" ${lockDisabled}>Полцены (${saRub(Math.round(hostPrice * 0.5))})</button>
-                    <button type="button" class="sa-preset-btn ${draft.awayResalePriceRub === hostPrice ? "on" : ""}" data-resale-rub="${hostPrice}" ${lockDisabled}>По номиналу (${saRub(hostPrice)})</button>
-                  </div>
-                </div>
-              ` : `<div class="small muted">Выберите долю выкупа выше, чтобы снизить цену билета для своих болельщиков.</div>`}
-            </div>
-
-            <div class="sa-section">
-              <div class="sa-sec-hdr">
-                <span>📣 Позвать болельщиков на гостевой выезд</span>
-                <span class="small muted sa-num">Затраты: <b>${saRub(est.awayOutCost)}</b></span>
-              </div>
-              <div class="sa-opt-grid">
-                ${(hub.catalog?.outreach || []).map((it: any) => {
-                  const on = draft.awayOutreach.includes(it.id);
-                  return `
-                    <label class="sa-chk-card ${on ? "on" : ""}">
-                      <input type="checkbox" data-away-out="${saEsc(it.id)}" ${on ? "checked" : ""} ${lockDisabled}>
-                      <div style="min-width:0;flex:1">
-                        <div style="font-weight:700;font-size:13px">${it.icon} ${saEsc(it.shortTitle)}</div>
-                        <div class="small muted" style="line-height:1.35;margin-top:2px">${saEsc(it.description)}</div>
-                        <div class="small sa-num" style="margin-top:4px;font-weight:700;color:#15803d">
-                          ${it.costRub > 0 ? `Бюджет: ${saRub(it.costRub)}` : "Бесплатно"}
-                        </div>
-                      </div>
-                    </label>
-                  `;
-                }).join("")}
-              </div>
-              <div style="margin-top:9px">
-                <label class="small" style="font-weight:700;display:block;margin-bottom:3px">Призыв к выездному сектору:</label>
-                <input id="sa_away_appeal" value="${saEsc(draft.awayAppealText)}" placeholder="Например: «Едем в гости! Клуб оплачивает половину билета!»" maxlength="160" ${lockDisabled} style="width:100%">
-              </div>
-            </div>
-          </div>
-
-          <div class="sa-summary-box">
-            <div class="sa-sec-hdr"><span>🚌 Условия выездной квоты</span></div>
-            <div class="sa-stat-row"><span>Доступно мест гостям (${est.effAwayPct}%)</span><b class="sa-num">${saNum(est.awayQuotaSeats)} мест</b></div>
-            <div class="sa-stat-row"><span>Средняя цена билета хозяев</span><b class="sa-num">${saRub(hostPrice)}</b></div>
-            <div class="sa-stat-row"><span>Клуб выкупает билетов</span><b class="sa-num">${saNum(est.awayBoughtSeats)} шт. (${saRub(est.awayBuyoutGrossRub)})</b></div>
-            <div class="sa-stat-row"><span>Цена для своих болельщиков</span><b class="sa-num" style="color:#15803d">${est.awayBoughtSeats > 0 ? `${saRub(est.resalePrice)}${discountRub > 0 ? ` (−${saRub(discountRub)})` : ""}` : "по номиналу"}</b></div>
-            <div class="sa-stat-row"><span>Акции и фан-автобусы</span><b class="sa-num" style="color:#b91c1c">−${saRub(est.awayOutCost)}</b></div>
-            <div class="sa-stat-row" style="border-top:2px solid #cbd5e1;margin-top:4px;padding-top:8px">
-              <b>Максимальные вложения до возврата</b>
-              <b class="sa-num" style="color:${est.awayMaxOutlayRub > 0 ? "#b91c1c" : "#334155"}">${est.awayMaxOutlayRub > 0 ? `−${saRub(est.awayMaxOutlayRub)}` : "0 ₽"} <span class="muted small">(${saEur(-est.awayMaxOutlayEur)})</span></b>
-            </div>
-            <div class="sa-rule-box" style="margin-top:10px;background:#f8fafc;border-color:#cbd5e1;color:#334155">
-              Число выездных болельщиков определит симуляция матча (часть суммы вернётся от перепродажи фанатам по ${saRub(est.resalePrice)}).
-            </div>
-            <div style="margin-top:12px">
-              ${selectedFx.locked
-                ? `<div class="tag" style="width:100%;justify-content:center;background:#fee2e2;color:#991b1b">🔒 ${saEsc(selectedFx.lockReason || "Правки закрыты")}</div>`
-                : `<button type="button" class="btn" id="sa_save_away" style="width:100%;padding:10px 14px;font-weight:700">💾 Подтвердить выездную квоту и скидку</button>`}
-            </div>
-          </div>
-        </div>
-      `;
-
-      editorHost.querySelectorAll("[data-buyout-pct]").forEach((btn) => {
+      ws.querySelectorAll("[data-buyout-pct]").forEach((btn) => {
         btn.addEventListener("click", () => {
           draft.awayBuyoutPct = Number((btn as HTMLElement).dataset.buyoutPct || 0);
-          paintEditor();
+          paintMatchdayView(ws);
         });
       });
-      editorHost.querySelector("#sa_away_resale")?.addEventListener("input", (ev: any) => {
+      const resaleSlider = ws.querySelector("#sa_away_resale") as HTMLInputElement | null;
+      resaleSlider?.addEventListener("input", (ev: any) => {
         draft.awayResalePriceRub = Number(ev.target.value || 0);
-        paintEditor();
+        syncMatchdayDerived();
       });
-      editorHost.querySelectorAll("[data-resale-rub]").forEach((btn) => {
+      ws.querySelectorAll("[data-resale-rub]").forEach((btn) => {
         btn.addEventListener("click", () => {
-          draft.awayResalePriceRub = Number((btn as HTMLElement).dataset.resaleRub || 0);
-          paintEditor();
+          const val = Number((btn as HTMLElement).dataset.resaleRub || 0);
+          draft.awayResalePriceRub = val;
+          if (resaleSlider) resaleSlider.value = String(val);
+          syncMatchdayDerived();
         });
       });
-      editorHost.querySelectorAll("[data-away-out]").forEach((el) => {
+      ws.querySelectorAll("[data-away-out]").forEach((el) => {
         el.addEventListener("change", (ev: any) => {
           const id = (el as HTMLElement).dataset.awayOut!;
-          if (ev.target.checked) {
+          const checked = !!ev.target.checked;
+          if (checked) {
             if (!draft.awayOutreach.includes(id)) draft.awayOutreach.push(id);
           } else {
             draft.awayOutreach = draft.awayOutreach.filter((x: string) => x !== id);
           }
-          paintEditor();
+          el.closest(".stx-opt")?.classList.toggle("on", checked);
+          syncMatchdayDerived();
         });
       });
-      editorHost.querySelector("#sa_away_appeal")?.addEventListener("input", (ev: any) => {
+      ws.querySelector("#sa_away_appeal")?.addEventListener("input", (ev: any) => {
         draft.awayAppealText = ev.target.value;
       });
-      editorHost.querySelector("#sa_save_away")?.addEventListener("click", async () => {
+      ws.querySelector("#sa_save_away")?.addEventListener("click", async () => {
         const res = await act(
           () =>
             api("/club/stadium/away-tickets", {
@@ -1651,97 +2095,12 @@ async function renderClubStadiumTab(
     }
   };
 
-  const stState = hub?.seasonTicket || null;
-  if (stState && ST_DRAFT.teamId !== tid) {
-    ST_DRAFT.teamId = tid;
-    ST_DRAFT.priceRub = Number(stState.fairPassAnchorRub || 15000);
-    ST_DRAFT.quotaPct = 25;
-    ST_DRAFT.includeCup = true;
-  }
-  const rubPerEurSt = Number(hub?.rubPerEur || 105);
-
-  const stCounterTag = stState
-    ? `<span class="tag sa-num" style="background:${stState.launched ? (stState.evaluated ? "#f0fdf4" : "#fffbeb") : stState.rplWindowClosed ? "#fef2f2" : "#eff6ff"};color:${stState.launched ? (stState.evaluated ? "#166534" : "#92400e") : stState.rplWindowClosed ? "#991b1b" : "#1e3a8a"};border-color:${stState.launched ? (stState.evaluated ? "#86efac" : "#fcd34d") : stState.rplWindowClosed ? "#fca5a5" : "#bfdbfe"};font-weight:700">🎫 Продано абонементов: ${stState.launched ? (stState.evaluated ? saNum(stState.campaign?.soldCount) : "на проверке") : "0"}</span>`
-    : "";
-
-  container.innerHTML = `
-    <div class="sa-wrap">
-      ${stState ? `<div id="sa_season_tickets_host"></div>` : ""}
-
-      ${upcoming.length ? `
-        <div class="panel" style="padding:12px 14px">
-          <div class="row sp" style="gap:8px;flex-wrap:wrap;margin-bottom:8px">
-            <div class="small muted" style="font-weight:700">Выберите ближайший матч (дома или на выезде):</div>
-            <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center">
-              ${motPendingCount > 0 ? `<span class="small" style="color:#92400e;font-weight:700">⭐ Матчей тура ждёт активности: ${motPendingCount}</span>` : ""}
-              ${stCounterTag}
-            </div>
-          </div>
-          <div class="sa-fx-strip">
-            ${upcoming.map((u) => `
-              <button type="button" class="sa-fx-btn ${u.fixtureId === SELECTED_CLUB_FID ? "on" : ""}" data-select-fx="${saEsc(u.fixtureId)}">
-                <div class="row sp" style="gap:6px;margin-bottom:3px">
-                  <span class="small" style="font-weight:700;color:${u.role === "home" ? "#166534" : "#1d4ed8"}">${u.role === "home" ? "ДОМА" : "ВЫЕЗД"}</span>
-                  ${u.isMatchOfTheTour ? `<span class="small" style="font-weight:700;color:#92400e">⭐ МАТЧ ТУРА</span>` : `<span class="small muted">${saEsc(u.label)}</span>`}
-                </div>
-                <div style="font-weight:700;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
-                  ${u.role === "home" ? `против ${saEsc(u.oppName)}` : `в гостях у ${saEsc(u.oppName)}`}
-                </div>
-                <div class="small muted sa-num" style="margin-top:2px">
-                  ${fmtD ? fmtD(u.realDate) : saEsc(u.realDate)} · ${saRub(u.plan.homeTicketPriceRub)} · квота ${u.forecast?.quotaRule?.effectiveAwayQuotaPct || 10}%
-                </div>
-              </button>
-            `).join("")}
-          </div>
-        </div>
-        <div id="sa_editor_host"></div>
-      ` : `<div class="panel"><div class="empty">Ближайших официальных матчей пока нет.</div></div>`}
-
-      ${recentSettled.length ? `
-        <div class="panel">
-          <h3 style="margin:0 0 10px">📈 Посещаемость, организация и сборы последних матчей</h3>
-          <div class="wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th class="l">Матч</th>
-                  <th>Счёт</th>
-                  <th>Посещаемость</th>
-                  <th>Билет</th>
-                  <th>Сборы / Чистыми</th>
-                  <th class="l">Шоу и атмосфера</th>
-                </tr>
-              </thead>
-              <tbody>
-                ${recentSettled.map((r) => {
-                  const att = r.attendance || {};
-                  const netEur = Number(att.homeNetEur ?? 0);
-                  return `
-                    <tr>
-                      <td class="l"><a href="#/match/${saEsc(r.fixtureId)}"><b>${saEsc(r.homeName)} — ${saEsc(r.awayName)}</b></a><div class="small muted">${saEsc(r.compName)}</div></td>
-                      <td class="sa-num"><b>${saEsc(r.score)}</b></td>
-                      <td class="sa-num"><b>${saNum(att.total)}</b> <span class="muted small">/ ${saNum(att.capacity)} (${att.pct || 0}%)</span>${Number(att.seasonPassAttendees || 0) > 0 ? `<div class="small muted">в т.ч. аб.: ${saNum(att.seasonPassAttendees)}</div>` : ""}</td>
-                      <td class="sa-num">${saRub(att.ticketPriceRub)}</td>
-                      <td class="sa-num">
-                        ${r.isHome && att.homeNetRub != null
-                          ? `<b style="color:${Number(att.homeNetRub) < 0 ? "#b91c1c" : "#15803d"}">${saRub(att.homeNetRub)}</b><div class="small muted">${saEur(netEur)} · баз. ${saRub(att.homeBaseOrgCostRub)}</div>`
-                          : `<span class="muted small">Гостевой выезд</span>`}
-                      </td>
-                      <td class="l">${att.showHighlights ? saEsc(att.showHighlights) : `<span class="muted small">Без шоу-программы</span>`}</td>
-                    </tr>
-                  `;
-                }).join("")}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      ` : ""}
-    </div>
-  `;
-
-  const paintSeasonTicketsCard = () => {
-    const host = container.querySelector("#sa_season_tickets_host") as HTMLElement | null;
-    if (!host || !stState) return;
+  const paintSeasonView = (ws: HTMLElement) => {
+    if (!stState) {
+      ws.innerHTML = `<div class="panel"><div class="empty">Абонементная программа для этого клуба недоступна.</div></div>`;
+      return;
+    }
+    const rubPerEurSt = Number(hub?.rubPerEur || 105);
 
     if (stState.launched && stState.campaign) {
       const c = stState.campaign;
@@ -1752,34 +2111,36 @@ async function renderClubStadiumTab(
       const perMatchRub = c.homeLeagueMatchesCount > 0 ? Math.round(c.priceRub / c.homeLeagueMatchesCount) : c.priceRub;
 
       if (isPending) {
-        host.innerHTML = `
-          <div class="sa-section" style="border-color:#fcd34d;background:#fffbeb">
-            <div class="sa-sec-hdr">
-              <span style="color:#92400e">🎫 Сезонные абонементы (${saEsc(c.season)}) — заявка подана <span class="small" style="background:#fef3c7;color:#92400e;border:1px solid #fcd34d;padding:2px 8px;border-radius:6px;font-weight:700;margin-left:4px">⏳ Ожидает проверки админа</span></span>
-              <span class="small" style="color:#92400e;font-weight:700">1 раз за сезон</span>
+        ws.innerHTML = `
+          <div class="stx-panel">
+            <div class="stx-block-hdr">
+              <h3 class="stx-block-title">Сезонные абонементы · ${saEsc(c.season)}</h3>
+              <span class="stx-block-meta" style="color:#92400e;font-weight:700">Заявка на проверке админа · 1 раз за сезон</span>
             </div>
-            <div class="sa-pillar-grid">
-              <div class="sa-pillar-box">
-                <div class="small muted">Заявленная цена</div>
-                <div class="sa-num" style="font-size:18px;font-weight:800;color:var(--deep);margin-top:2px">${saRub(c.priceRub)} <span class="small muted">(≈ ${saRub(perMatchRub)}/матч)</span></div>
+            <div class="stx-kv-grid">
+              <div>
+                <div class="stx-kv-lbl">Заявленная цена</div>
+                <div class="stx-kv-val">${saRub(c.priceRub)}</div>
+                <div class="stx-kv-sub">≈ ${saRub(perMatchRub)} / матч</div>
               </div>
-              <div class="sa-pillar-box">
-                <div class="small muted">Выделенная квота</div>
-                <div class="sa-num" style="font-size:18px;font-weight:800;color:var(--deep);margin-top:2px">${c.quotaPct}% <span class="small muted">(${saNum(c.maxQuotaSeats)} мест)</span></div>
+              <div>
+                <div class="stx-kv-lbl">Выделенная квота</div>
+                <div class="stx-kv-val">${c.quotaPct}%</div>
+                <div class="stx-kv-sub">${saNum(c.maxQuotaSeats)} мест</div>
               </div>
-              <div class="sa-pillar-box">
-                <div class="small muted">Матчи по карте</div>
-                <div class="sa-num" style="font-size:14px;font-weight:800;color:#15803d;margin-top:4px">${c.homeLeagueMatchesCount} игр лиги${c.includeCup ? " + Кубок" : ""}</div>
-                <div class="small muted">Билеты 0 ₽ · явка 88–95%</div>
+              <div>
+                <div class="stx-kv-lbl">Игры по абонементу</div>
+                <div class="stx-kv-val" style="font-size:15px">${c.homeLeagueMatchesCount} игр лиги${c.includeCup ? " + Кубок" : ""}</div>
+                <div class="stx-kv-sub">Разовый билет 0 ₽ · явка 88–95%</div>
               </div>
-              <div class="sa-pillar-box">
-                <div class="small muted">Подсчёт покупателей</div>
-                <div class="sa-num" style="font-size:14px;font-weight:800;color:#b45309;margin-top:4px">Перед 1-м туром</div>
-                <div class="small muted">После проверки ИИ</div>
+              <div>
+                <div class="stx-kv-lbl">Подсчёт продаж</div>
+                <div class="stx-kv-val" style="font-size:15px;color:#b45309">Перед 1-м туром</div>
+                <div class="stx-kv-sub">ИИ оценит спрос болельщиков</div>
               </div>
             </div>
-            <div class="sa-rule-box" style="margin-top:10px;background:#fff;border-color:#fde68a;color:#78350f">
-              ${saEsc(c.demandSummary || "Заявка принята. Перед 1-м туром администратор нажмёт «Проверить абонементы», и ИИ сразу посчитает количество проданных абонементов на весь сезон и зачислит выручку в бюджет клуба.")}
+            <div class="stx-note caution" style="margin-top:0">
+              ${saEsc(c.demandSummary || "Заявка принята. Перед 1-м туром администратор проверит абонементы, и система сразу рассчитает число покупателей на весь сезон и зачислит выручку в бюджет клуба.")}
             </div>
           </div>
         `;
@@ -1787,36 +2148,38 @@ async function renderClubStadiumTab(
       }
 
       const fillPct = c.maxQuotaSeats > 0 ? Math.round((c.soldCount / c.maxQuotaSeats) * 100) : 0;
-      const isAi = c.evalSource === "ai";
-      host.innerHTML = `
-        <div class="sa-section">
-          <div class="sa-sec-hdr">
-            <span>🎫 Сезонные абонементы (${saEsc(c.season)}) — подсчитаны на весь сезон ${isAi ? `<span class="small" style="background:#eef2ff;color:#3730a3;border:1px solid #c7d2fe;padding:2px 7px;border-radius:6px;font-weight:700;margin-left:4px">🧠 Подсчитано ИИ</span>` : ""}</span>
-            <span class="small sa-num" style="color:#15803d;font-weight:700">+${saRub(c.grossRevenueRub)} (${saEur(c.grossRevenueEur)})</span>
+      ws.innerHTML = `
+        <div class="stx-panel">
+          <div class="stx-block-hdr">
+            <h3 class="stx-block-title">Сезонные абонементы · ${saEsc(c.season)}${c.evalSource === "ai" ? " · оценка ИИ" : ""}</h3>
+            <span class="stx-block-meta" style="color:#15803d;font-weight:700">+${saRub(c.grossRevenueRub)} (${saEur(c.grossRevenueEur)})</span>
           </div>
-          <div class="sa-pillar-grid">
-            <div class="sa-pillar-box">
-              <div class="small muted">Купили абонемент</div>
-              <div class="sa-num" style="font-size:18px;font-weight:800;color:var(--deep);margin-top:2px">${saNum(c.soldCount)} <span class="small muted">/ ${saNum(c.maxQuotaSeats)} (${fillPct}%)</span></div>
+          <div class="stx-kv-grid">
+            <div>
+              <div class="stx-kv-lbl">Купили абонемент</div>
+              <div class="stx-kv-val">${saNum(c.soldCount)} <span class="small muted">/ ${saNum(c.maxQuotaSeats)}</span></div>
+              <div class="stx-kv-sub">${fillPct}% выделенной квоты</div>
             </div>
-            <div class="sa-pillar-box">
-              <div class="small muted">Цена абонемента</div>
-              <div class="sa-num" style="font-size:18px;font-weight:800;color:var(--deep);margin-top:2px">${saRub(c.priceRub)} <span class="small muted">(≈ ${saRub(perMatchRub)}/матч)</span></div>
+            <div>
+              <div class="stx-kv-lbl">Цена абонемента</div>
+              <div class="stx-kv-val">${saRub(c.priceRub)}</div>
+              <div class="stx-kv-sub">≈ ${saRub(perMatchRub)} / матч</div>
             </div>
-            <div class="sa-pillar-box">
-              <div class="small muted">Посещение и билеты</div>
-              <div class="sa-num" style="font-size:14px;font-weight:800;color:#15803d;margin-top:4px">88–95% явка · 0 ₽</div>
-              <div class="small muted">${c.homeLeagueMatchesCount} игр лиги${c.includeCup ? " + Кубок" : ""}</div>
+            <div>
+              <div class="stx-kv-lbl">Посещение и вход</div>
+              <div class="stx-kv-val" style="font-size:15px;color:#15803d">88–95% · 0 ₽</div>
+              <div class="stx-kv-sub">${c.homeLeagueMatchesCount} игр лиги${c.includeCup ? " + Кубок" : ""}</div>
             </div>
-            <div class="sa-pillar-box">
-              <div class="small muted">Выделенная квота трибун</div>
-              <div class="sa-num" style="font-size:18px;font-weight:800;color:var(--deep);margin-top:2px">${c.quotaPct}% <span class="small muted">домашних мест</span></div>
+            <div>
+              <div class="stx-kv-lbl">Квота трибун</div>
+              <div class="stx-kv-val">${c.quotaPct}%</div>
+              <div class="stx-kv-sub">домашних мест</div>
             </div>
           </div>
-          <div class="sa-rule-box" style="margin-top:10px;background:#f0fdf4;border-color:#86efac;color:#14532d">
+          <div class="stx-note good" style="margin-top:0">
             <div>${saEsc(c.demandSummary)}</div>
-            ${c.audienceNote ? `<div class="small" style="margin-top:4px;color:#166534;font-weight:600">${saEsc(c.audienceNote)}</div>` : ""}
-            <div class="small" style="margin-top:4px;color:#166534">Число владельцев зафиксировано на весь сезон (настройка 1 раз до старта РПЛ). На домашние матчи приходят 88–95% владельцев карт, билеты для них бесплатные (0 ₽).</div>
+            ${c.audienceNote ? `<div style="margin-top:4px;font-weight:600">${saEsc(c.audienceNote)}</div>` : ""}
+            <div class="small" style="margin-top:4px;opacity:.88">Число владельцев зафиксировано на весь сезон. На домашние матчи приходят 88–95% владельцев карт без покупки разового билета.</div>
           </div>
         </div>
       `;
@@ -1824,15 +2187,15 @@ async function renderClubStadiumTab(
     }
 
     if (stState.rplWindowClosed) {
-      host.innerHTML = `
-        <div class="sa-section" style="border-color:#fca5a5;background:#fef2f2">
-          <div class="sa-sec-hdr">
-            <span style="color:#991b1b">🔒 Сезонные абонементы (${saEsc(stState.season)}) — настройка закрыта</span>
-            <span class="small" style="color:#991b1b;font-weight:700">Окно до 1-го матча РПЛ истекло</span>
+      ws.innerHTML = `
+        <div class="stx-panel">
+          <div class="stx-block-hdr">
+            <h3 class="stx-block-title" style="color:#991b1b">Сезонные абонементы · ${saEsc(stState.season)}</h3>
+            <span class="stx-block-meta" style="color:#991b1b;font-weight:700">Окно настройки закрыто</span>
           </div>
-          <div class="sa-rule-box" style="margin-top:4px;background:#fff;border-color:#fecaca;color:#7f1d1d">
+          <div class="stx-note warn" style="margin-top:0">
             ${saEsc(stState.rplWindowReason || "Настройка сезонного абонемента доступна 1 раз за сезон и строго до первого матча РПЛ.")}
-            В следующем сезоне вы сможете запустить продажу абонементов до старта 1-го тура РПЛ — нейросеть сразу рассчитает число покупателей.
+            В следующем сезоне продажа абонементов вновь откроется до старта 1-го тура.
           </div>
         </div>
       `;
@@ -1840,106 +2203,137 @@ async function renderClubStadiumTab(
     }
 
     const homeMatchCnt = Math.max(1, Number(stState.remainingHomeLeagueMatches || stState.totalHomeLeagueMatches || 15));
-    const maxQuotaSeats = Math.max(10, Math.round(Number(stState.homeQuotaSeats || 1000) * (ST_DRAFT.quotaPct / 100)));
-    const stEurText = (ST_DRAFT.priceRub / rubPerEurSt).toFixed(ST_DRAFT.priceRub < 500 ? 2 : 1).replace(/\.0$/, "");
-    const perMatchEqRub = Math.round(ST_DRAFT.priceRub / homeMatchCnt);
     const fairPassAnchor = Number(stState.fairPassAnchorRub || 15000);
-    const stRatio = ST_DRAFT.priceRub / Math.max(200, fairPassAnchor);
     const firstRplInfo = stState.firstRplMatchLabel
       ? `Первый матч РПЛ: ${saEsc(stState.firstRplMatchLabel)}${stState.firstRplMatchDate ? ` (${formatDateRuShort(stState.firstRplMatchDate)}${stState.firstRplMatchTime ? ` ${saEsc(stState.firstRplMatchTime)}` : ""})` : ""}`
       : "До старта 1-го тура РПЛ";
+    const stEurText = (ST_DRAFT.priceRub / rubPerEurSt).toFixed(ST_DRAFT.priceRub < 500 ? 2 : 1).replace(/\.0$/, "");
+    const maxQuotaSeats = Math.max(10, Math.round(Number(stState.homeQuotaSeats || 1000) * (ST_DRAFT.quotaPct / 100)));
 
-    host.innerHTML = `
-      <div class="sa-section">
-        <div class="sa-sec-hdr">
-          <span>🎫 Сезонные абонементы (1 раз за сезон · до первого матча РПЛ)</span>
-          <span class="small muted sa-num">Ориентир: ${saRub(fairPassAnchor)} (≈ ${saEur(Math.round(fairPassAnchor / rubPerEurSt))})</span>
-        </div>
-        <div class="sa-rule-box" style="margin-top:0;margin-bottom:12px;background:#eff6ff;border-color:#93c5fd;color:#1e3a8a">
-          <b>Правила абонементов:</b> настроить можно <b>только 1 раз за сезон</b> и строго <b>до первого матча РПЛ</b> (${firstRplInfo}). Перед 1-м туром администратор проверит поданные абонементы, и <b>ИИ сразу посчитает</b> число покупателей на весь сезон — обычно на домашние матчи приходят <b>88–95% владельцев</b> (кто-то может заболеть, иметь дела или пропустить неяркий матч), а билеты на игры для них <b>бесплатные (0 ₽)</b>.
-        </div>
-        <div class="sa-grid-2" style="align-items:start">
-          <div style="display:flex;flex-direction:column;gap:10px">
-            <div style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap">
-              <div style="width:140px">
-                <label class="small muted" style="display:block;margin-bottom:3px">Цена абонемента (₽)</label>
-                <input id="st_price_rub" type="number" min="1" max="500000" step="50" value="${ST_DRAFT.priceRub}" style="width:100%;font-weight:800" class="sa-num">
-              </div>
-              <div style="width:115px">
-                <label class="small muted" style="display:block;margin-bottom:3px">В € (курс ${rubPerEurSt})</label>
-                <input id="st_price_eur" type="number" min="0.01" max="4760" step="1" value="${stEurText}" style="width:100%;font-weight:700" class="sa-num">
-              </div>
-              <div style="flex:1;min-width:170px">
-                <div class="row sp small muted" style="margin-bottom:3px">
-                  <span>Квота мест под абонементы</span>
-                  <b id="st_quota_lbl" class="sa-num">${ST_DRAFT.quotaPct}% (${saNum(maxQuotaSeats)} мест)</b>
-                </div>
-                <input id="st_quota_pct" type="range" min="5" max="${stState.maxAllowedQuotaPct || 55}" step="1" value="${ST_DRAFT.quotaPct}" style="width:100%;accent-color:#0d2f21">
-              </div>
-            </div>
-
-            <div class="row" style="gap:6px;flex-wrap:wrap">
-              <button type="button" class="sa-preset-btn ${ST_DRAFT.priceRub === rubPerEurSt ? "on" : ""}" data-st-preset="${rubPerEurSt}">1 € (${rubPerEurSt} ₽)</button>
-              <button type="button" class="sa-preset-btn ${ST_DRAFT.priceRub === Math.round(fairPassAnchor * 0.7 / 100) * 100 ? "on" : ""}" data-st-preset="${Math.round(fairPassAnchor * 0.7 / 100) * 100}">Скидка 30%</button>
-              <button type="button" class="sa-preset-btn ${ST_DRAFT.priceRub === fairPassAnchor ? "on" : ""}" data-st-preset="${fairPassAnchor}">Рыночная (${saRub(fairPassAnchor)})</button>
-              <button type="button" class="sa-preset-btn ${ST_DRAFT.priceRub === fairPassAnchor * 3 ? "on" : ""}" data-st-preset="${fairPassAnchor * 3}">Премиум ×3</button>
-              <button type="button" class="sa-preset-btn ${ST_DRAFT.priceRub === 150000 ? "on" : ""}" data-st-preset="150000">150 000 ₽</button>
-            </div>
-
-            <label style="display:inline-flex;align-items:center;gap:7px;font-size:12.5px;cursor:pointer">
-              <input type="checkbox" id="st_include_cup" ${ST_DRAFT.includeCup ? "checked" : ""} style="accent-color:#0d2f21">
-              <span>Включить в абонемент домашние матчи Кубка России (повышает спрос болельщиков)</span>
-            </label>
+    ws.innerHTML = `
+      <div class="stx-layout">
+        <div class="stx-panel">
+          <div class="stx-block-hdr">
+            <h3 class="stx-block-title">Настройка абонементов на сезон ${saEsc(stState.season)}</h3>
+            <span class="stx-block-meta">Ориентир: ${saRub(fairPassAnchor)}</span>
+          </div>
+          <div class="stx-note" style="margin-top:0;margin-bottom:14px">
+            Подать программу можно <b>1 раз за сезон</b> строго до старта РПЛ (${firstRplInfo}). После проверки администратором ИИ сразу рассчитает продажи и зачислит выручку в бюджет клуба.
           </div>
 
-          <div style="background:#f8fbf9;border:1px solid #cce0d2;border-radius:9px;padding:12px 14px;display:flex;flex-direction:column;gap:6px">
-            <div class="sa-stat-row"><span>Домашних игр лиги в сезоне</span><b class="sa-num">${homeMatchCnt}</b></div>
-            <div class="sa-stat-row"><span>Удельная цена 1 матча по карте</span><b class="sa-num">${saRub(perMatchEqRub)}</b></div>
-            <div class="sa-stat-row"><span>Разовый билет владельцу абонемента</span><b class="sa-num" style="color:#15803d">Бесплатно (0 ₽)</b></div>
-            <div class="sa-stat-row"><span>Базовая организация 1 матча арены</span><b class="sa-num" style="color:#b91c1c">−${saRub(stState.baseOrgPerMatchRub)}</b></div>
-            ${stRatio <= 0.16 ? `<div class="small" style="color:#991b1b;font-weight:700">По символической цене квоту выкупят мгновенно, но выручка не покроет расходы матчей.</div>` : stRatio >= 4.0 ? `<div class="small" style="color:#92400e;font-weight:700">Завышенная цена отпугнёт фанатов — купят считанные единицы.</div>` : `<div class="small muted">После проверки администратором перед 1-м туром ИИ посчитает продажи на весь сезон и сразу зачислит выручку на счёт клуба.</div>`}
-            <button type="button" class="btn" id="st_launch_btn" style="width:100%;margin-top:4px;padding:9px 12px;font-weight:700">🎫 Подать настройки абонементов на сезон</button>
+          <div style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;margin-bottom:10px">
+            <div style="width:140px">
+              <label class="small muted" style="margin:0 0 4px">Цена (₽)</label>
+              <input id="st_price_rub" type="number" min="1" max="500000" step="50" value="${ST_DRAFT.priceRub}" class="stx-num" style="font-weight:700">
+            </div>
+            <div style="width:115px">
+              <label class="small muted" style="margin:0 0 4px">В € (${rubPerEurSt})</label>
+              <input id="st_price_eur" type="number" min="0.01" max="4760" step="1" value="${stEurText}" class="stx-num" style="font-weight:700">
+            </div>
+            <div style="flex:1;min-width:170px">
+              <div class="row sp small muted" style="margin-bottom:4px">
+                <span>Квота трибун</span>
+                <b id="st_quota_lbl" class="stx-num">${ST_DRAFT.quotaPct}% (${saNum(maxQuotaSeats)} мест)</b>
+              </div>
+              <input id="st_quota_pct" type="range" min="5" max="${stState.maxAllowedQuotaPct || 55}" step="1" value="${ST_DRAFT.quotaPct}" style="padding:0;border:0;accent-color:var(--deep)">
+            </div>
           </div>
+
+          <div class="stx-presets" style="margin-bottom:12px">
+            <button type="button" class="stx-preset" data-st-preset="${rubPerEurSt}">1 € (${rubPerEurSt} ₽)</button>
+            <button type="button" class="stx-preset" data-st-preset="${Math.round(fairPassAnchor * 0.7 / 100) * 100}">Скидка 30%</button>
+            <button type="button" class="stx-preset" data-st-preset="${fairPassAnchor}">Рыночная (${saRub(fairPassAnchor)})</button>
+            <button type="button" class="stx-preset" data-st-preset="${fairPassAnchor * 3}">Премиум ×3</button>
+            <button type="button" class="stx-preset" data-st-preset="150000">150 000 ₽</button>
+          </div>
+
+          <label style="display:inline-flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;margin:0">
+            <input type="checkbox" id="st_include_cup" ${ST_DRAFT.includeCup ? "checked" : ""} style="width:auto;accent-color:var(--deep)">
+            <span>Включить в абонемент домашние матчи Кубка России (повышает спрос)</span>
+          </label>
+        </div>
+
+        <div class="stx-ledger">
+          <div class="stx-block-hdr" style="margin-bottom:8px">
+            <h3 class="stx-block-title">Сводка по абонементам</h3>
+          </div>
+          <div id="stx_st_preview"></div>
+          <button type="button" class="btn" id="st_launch_btn" style="width:100%;margin-top:12px;padding:10px 14px">Подать заявку на сезон</button>
         </div>
       </div>
     `;
 
-    host.querySelector("#st_price_rub")?.addEventListener("change", (ev: any) => {
-      ST_DRAFT.priceRub = Math.max(1, Math.min(500_000, Math.round(Number(ev.target.value || fairPassAnchor))));
-      paintSeasonTicketsCard();
+    const syncSeasonDerived = () => {
+      const seats = Math.max(10, Math.round(Number(stState.homeQuotaSeats || 1000) * (ST_DRAFT.quotaPct / 100)));
+      const qLbl = ws.querySelector("#st_quota_lbl");
+      if (qLbl) qLbl.textContent = `${ST_DRAFT.quotaPct}% (${saNum(seats)} мест)`;
+
+      ws.querySelectorAll("[data-st-preset]").forEach((b) => {
+        const val = Number((b as HTMLElement).dataset.stPreset || 0);
+        b.classList.toggle("on", Number(ST_DRAFT.priceRub) === val);
+      });
+
+      const perMatchEqRub = Math.round(ST_DRAFT.priceRub / homeMatchCnt);
+      const stRatio = ST_DRAFT.priceRub / Math.max(200, fairPassAnchor);
+      const prevEl = ws.querySelector("#stx_st_preview");
+      if (prevEl) {
+        prevEl.innerHTML = `
+          <div class="stx-row"><span>Домашних игр лиги</span><b class="stx-num">${homeMatchCnt}</b></div>
+          <div class="stx-row"><span>Кубок России включён</span><b>${ST_DRAFT.includeCup ? "Да" : "Нет"}</b></div>
+          <div class="stx-row"><span>Выделено мест (${ST_DRAFT.quotaPct}%)</span><b class="stx-num">${saNum(seats)} мест</b></div>
+          <div class="stx-row"><span>Эквивалент 1 матча</span><b class="stx-num">${saRub(perMatchEqRub)}</b></div>
+          <div class="stx-row"><span>Билет для владельца на арену</span><b style="color:#15803d">Бесплатно (0 ₽)</b></div>
+          <div class="stx-row"><span>Базовая организация 1 игры</span><b class="stx-num" style="color:#b91c1c">−${saRub(stState.baseOrgPerMatchRub)}</b></div>
+          ${stRatio <= 0.16
+            ? `<div class="stx-note warn">По символической цене квоту раскупят, но выручка не покроет расходы на организацию матчей.</div>`
+            : stRatio >= 4.0
+              ? `<div class="stx-note caution">Цена существенно выше рынка — спрос будет минимальным.</div>`
+              : `<div class="small muted" style="margin-top:8px">После проверки перед 1-м туром система сразу зачислит выручку от проданных карт.</div>`}
+        `;
+      }
+    };
+    syncSeasonDerived();
+
+    const pRubInp = ws.querySelector("#st_price_rub") as HTMLInputElement | null;
+    const pEurInp = ws.querySelector("#st_price_eur") as HTMLInputElement | null;
+    const setStPrice = (rub: number, src: "rub" | "eur" | "preset") => {
+      const clamped = Math.max(1, Math.min(500_000, Math.round(rub || fairPassAnchor)));
+      ST_DRAFT.priceRub = clamped;
+      if (pRubInp && src !== "rub") pRubInp.value = String(clamped);
+      if (pEurInp && src !== "eur") pEurInp.value = (clamped / rubPerEurSt).toFixed(clamped < 500 ? 2 : 1).replace(/\.0$/, "");
+      syncSeasonDerived();
+    };
+    pRubInp?.addEventListener("input", () => {
+      const v = Number(pRubInp.value);
+      if (Number.isFinite(v) && v >= 1) setStPrice(v, "rub");
     });
-    host.querySelector("#st_price_eur")?.addEventListener("change", (ev: any) => {
-      const eur = Math.max(0.01, Math.min(4760, Number(ev.target.value || 1)));
-      ST_DRAFT.priceRub = Math.max(1, Math.min(500_000, Math.round(eur * rubPerEurSt)));
-      paintSeasonTicketsCard();
+    pRubInp?.addEventListener("change", () => setStPrice(Number(pRubInp.value || fairPassAnchor), "preset"));
+    pEurInp?.addEventListener("input", () => {
+      const eur = Number(pEurInp.value);
+      if (Number.isFinite(eur) && eur > 0) setStPrice(eur * rubPerEurSt, "eur");
     });
-    const quotaInp = host.querySelector("#st_quota_pct") as HTMLInputElement | null;
-    if (quotaInp) {
-      quotaInp.oninput = () => {
-        const pct = Math.max(5, Math.min(stState.maxAllowedQuotaPct || 55, Math.round(Number(quotaInp.value || 25))));
-        ST_DRAFT.quotaPct = pct;
-        const lbl = host.querySelector("#st_quota_lbl");
-        const seats = Math.max(10, Math.round(Number(stState.homeQuotaSeats || 1000) * (pct / 100)));
-        if (lbl) lbl.textContent = `${pct}% (${saNum(seats)} мест)`;
-      };
-      quotaInp.onchange = () => paintSeasonTicketsCard();
-    }
-    host.querySelector("#st_include_cup")?.addEventListener("change", (ev: any) => {
+    pEurInp?.addEventListener("change", () => setStPrice(Math.max(0.01, Number(pEurInp.value || 1)) * rubPerEurSt, "preset"));
+
+    ws.querySelector("#st_quota_pct")?.addEventListener("input", (ev: any) => {
+      ST_DRAFT.quotaPct = Math.max(5, Math.min(stState.maxAllowedQuotaPct || 55, Math.round(Number(ev.target.value || 25))));
+      syncSeasonDerived();
+    });
+    ws.querySelector("#st_include_cup")?.addEventListener("change", (ev: any) => {
       ST_DRAFT.includeCup = !!ev.target.checked;
-      paintSeasonTicketsCard();
+      syncSeasonDerived();
     });
-    host.querySelectorAll("[data-st-preset]").forEach((btn) => {
+    ws.querySelectorAll("[data-st-preset]").forEach((btn) => {
       btn.addEventListener("click", () => {
-        ST_DRAFT.priceRub = Math.max(1, Math.min(500_000, Number((btn as HTMLElement).dataset.stPreset || fairPassAnchor)));
-        paintSeasonTicketsCard();
+        setStPrice(Number((btn as HTMLElement).dataset.stPreset || fairPassAnchor), "preset");
       });
     });
-    const launchBtn = host.querySelector("#st_launch_btn") as HTMLButtonElement | null;
+
+    const launchBtn = ws.querySelector("#st_launch_btn") as HTMLButtonElement | null;
     launchBtn?.addEventListener("click", async () => {
       if (launchBtn.disabled) return;
       const origText = launchBtn.textContent || "";
       launchBtn.disabled = true;
-      launchBtn.textContent = "⏳ Отправка заявки на сезон…";
+      launchBtn.textContent = "Отправка заявки на сезон…";
       try {
         const res = await act(
           () =>
@@ -1965,16 +2359,124 @@ async function renderClubStadiumTab(
     });
   };
 
-  paintSeasonTicketsCard();
+  const paintHistoryView = (ws: HTMLElement) => {
+    if (!recentSettled.length) {
+      ws.innerHTML = `<div class="panel"><div class="empty">Завершённых матчей со статистикой посещаемости пока нет.</div></div>`;
+      return;
+    }
 
-  container.querySelectorAll("[data-select-fx]").forEach((btn) => {
+    const totalGateGross = homeSettled.reduce((s, r) => s + Number(r.attendance?.homeGateRevenueRub || 0), 0);
+    const maxAttMatch = recentSettled.reduce((best: any, cur: any) => {
+      const cTot = Number(cur.attendance?.total || 0);
+      const bTot = Number(best?.attendance?.total || 0);
+      return cTot > bTot ? cur : best;
+    }, null);
+
+    ws.innerHTML = `
+      <div class="stx-panel">
+        <div class="stx-block-hdr">
+          <h3 class="stx-block-title">Отчёты по посещаемости и сборам (${recentSettled.length})</h3>
+          <span class="stx-block-meta">${homeSettled.length ? `Домашних игр: ${homeSettled.length}` : "Последние матчи"}</span>
+        </div>
+
+        <div class="stx-kv-grid" style="margin-top:4px">
+          <div>
+            <div class="stx-kv-lbl">Средняя явка</div>
+            <div class="stx-kv-val">${avgAtt > 0 ? saNum(avgAtt) : "—"}</div>
+            <div class="stx-kv-sub">${avgFill > 0 ? `${avgFill}% заполнения` : "нет данных"}</div>
+          </div>
+          <div>
+            <div class="stx-kv-lbl">Лучшая явка</div>
+            <div class="stx-kv-val">${maxAttMatch ? saNum(maxAttMatch.attendance?.total) : "—"}</div>
+            <div class="stx-kv-sub">${maxAttMatch ? `${saEsc(maxAttMatch.homeName)} — ${saEsc(maxAttMatch.awayName)}` : ""}</div>
+          </div>
+          <div>
+            <div class="stx-kv-lbl">Валовые сборы дома</div>
+            <div class="stx-kv-val">${homeSettled.length ? saRub(totalGateGross) : "—"}</div>
+            <div class="stx-kv-sub">разовые билеты</div>
+          </div>
+          <div>
+            <div class="stx-kv-lbl">Чистый баланс дома</div>
+            <div class="stx-kv-val" style="color:${homeSettled.length ? (totalHomeNetRub < 0 ? "#b91c1c" : "#15803d") : "var(--deep)"}">${homeSettled.length ? saRub(totalHomeNetRub) : "—"}</div>
+            <div class="stx-kv-sub">после орг. и шоу</div>
+          </div>
+        </div>
+
+        <div class="wrap">
+          <table>
+            <thead>
+              <tr>
+                <th class="l">Матч</th>
+                <th>Счёт</th>
+                <th>Посещаемость</th>
+                <th>Билет</th>
+                <th>Сборы / Чистыми</th>
+                <th class="l">Программа на арене</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${recentSettled.map((r) => {
+                const att = r.attendance || {};
+                const pct = Math.max(0, Math.min(100, Number(att.pct || 0)));
+                const netEur = Number(att.homeNetEur ?? 0);
+                return `
+                  <tr>
+                    <td class="l">
+                      <a href="#/match/${saEsc(r.fixtureId)}"><b>${saEsc(r.homeName)} — ${saEsc(r.awayName)}</b></a>
+                      <div class="small muted">${saEsc(r.compName)}${r.date ? ` · ${fmtD ? fmtD(r.date) : saEsc(r.date)}` : ""}</div>
+                    </td>
+                    <td class="stx-num"><b>${saEsc(r.score)}</b></td>
+                    <td class="stx-num">
+                      <div class="stx-fill-wrap">
+                        <span><b>${saNum(att.total)}</b> <span class="muted small">/ ${saNum(att.capacity)} (${pct}%)</span></span>
+                        <span class="stx-fill-track"><span class="stx-fill-bar" style="width:${pct}%"></span></span>
+                      </div>
+                      ${Number(att.seasonPassAttendees || 0) > 0 ? `<div class="small muted">абонементы: ${saNum(att.seasonPassAttendees)}</div>` : ""}
+                    </td>
+                    <td class="stx-num">${saRub(att.ticketPriceRub)}</td>
+                    <td class="stx-num">
+                      ${r.isHome && att.homeNetRub != null
+                        ? `<b style="color:${Number(att.homeNetRub) < 0 ? "#b91c1c" : "#15803d"}">${saRub(att.homeNetRub)}</b><div class="small muted">${saEur(netEur)} · база ${saRub(att.homeBaseOrgCostRub)}</div>`
+                        : `<span class="muted small">Выезд (${saNum(att.awayFans || 0)} гост.)</span>`}
+                    </td>
+                    <td class="l">${att.showHighlights ? saEsc(att.showHighlights) : `<span class="muted small">Без шоу-программы</span>`}</td>
+                  </tr>
+                `;
+              }).join("")}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+  };
+
+  const paintSubtab = () => {
+    const ws = container.querySelector("#stx_workspace_host") as HTMLElement | null;
+    if (!ws) return;
+    container.querySelectorAll("[data-stx-tab]").forEach((btn) => {
+      btn.classList.toggle("on", (btn as HTMLElement).dataset.stxTab === STADIUM_SUBTAB);
+    });
+    if (STADIUM_SUBTAB === "season" && stState) {
+      paintSeasonView(ws);
+    } else if (STADIUM_SUBTAB === "history") {
+      paintHistoryView(ws);
+    } else {
+      STADIUM_SUBTAB = "matchday";
+      paintMatchdayView(ws);
+    }
+  };
+
+  container.querySelectorAll("[data-stx-tab]").forEach((btn) => {
     btn.addEventListener("click", () => {
-      SELECTED_CLUB_FID = (btn as HTMLElement).dataset.selectFx || "";
-      renderClubStadiumTab(container, clubData, onRefresh, SELECTED_CLUB_FID);
+      const next = (btn as HTMLElement).dataset.stxTab as "matchday" | "season" | "history";
+      if (next === "matchday" || next === "season" || next === "history") {
+        STADIUM_SUBTAB = next;
+        paintSubtab();
+      }
     });
   });
 
-  if (selectedFx && draft) paintEditor();
+  paintSubtab();
 }
 
 function renderMatchdaySummaryStrip(matchData: any): string {
